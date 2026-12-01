@@ -68,13 +68,27 @@ public class Testigos {
 
         if (t >= TICKS_ESCAPE) {
             PlayerEntity dueno = e.level.getPlayerByUUID(d.getUUID("be_dueno"));
-                        if (dueno != null) {
+            if (dueno != null) {
+                int sangre = Pecados.getSangre(dueno);
+                int codicia = Pecados.getCodicia(dueno);
+                int cobardia = Pecados.getCobardia(dueno);
+                int reincidencias = Pecados.getReincidencias(dueno);
+                boolean esNoche = !dueno.level.isDay();
+                boolean enCueva = !dueno.level.canSeeSky(dueno.blockPosition());
+
+                // 1. Consulta a la red neuronal en Python (asincrono)
+                ClienteIA.solicitarJuicioAsync(
+                        dueno, sangre, codicia, cobardia,
+                        esNoche, enCueva, reincidencias, false
+                );
+
+                // 2. Fallback / regla local para invocar al Verdugo al instante
                 String s = ArbolDecision.elegirSentencia(
-                        Pecados.getSangre(dueno), Pecados.getCodicia(dueno),
-                        Pecados.getCobardia(dueno), false);
+                        sangre, codicia, cobardia, false);
                 dueno.sendMessage(new StringTextComponent(
                         "El cuervo escapo. Sentencia: " + s), Util.NIL_UUID);
                 if (!s.startsWith("Sin cargos")) {
+                    Pecados.sumarReincidencia(dueno);
                     Verdugo.invocar(dueno);
                 }
             }
@@ -82,7 +96,7 @@ public class Testigos {
         }
     }
 
-    // Si matan al cuervo mientras delata: se anula el cargo
+    // Si matan al cuervo mientras delata: se anula el cargo, salvo si otro cuervo lo ve
     @SubscribeEvent
     public static void alMorir(LivingDeathEvent event) {
         LivingEntity e = event.getEntityLiving();
@@ -93,9 +107,36 @@ public class Testigos {
 
         PlayerEntity dueno = e.level.getPlayerByUUID(d.getUUID("be_dueno"));
         if (dueno != null) {
-            Pecados.ajustar(dueno, d.getString("be_cat"), -d.getInt("be_pts"));
-            dueno.sendMessage(new StringTextComponent(
-                    "Testigo silenciado. Crimen impune."), Util.NIL_UUID);
+            List<ParrotEntity> otrosCuervos = e.level.getEntitiesOfClass(
+                    ParrotEntity.class, e.getBoundingBox().inflate(16));
+            boolean obstruccion = false;
+            for (ParrotEntity otro : otrosCuervos) {
+                if (otro != e && otro.getPersistentData().getBoolean(TAG) && otro.canSee(dueno)) {
+                    obstruccion = true;
+                    break;
+                }
+            }
+
+            if (obstruccion) {
+                dueno.sendMessage(new StringTextComponent(
+                        "§4Otro cuervo presencio el asesinato! Obstruccion de justicia."), Util.NIL_UUID);
+                ClienteIA.solicitarJuicioAsync(
+                        dueno,
+                        Pecados.getSangre(dueno),
+                        Pecados.getCodicia(dueno),
+                        Pecados.getCobardia(dueno),
+                        !dueno.level.isDay(),
+                        !dueno.level.canSeeSky(dueno.blockPosition()),
+                        Pecados.getReincidencias(dueno),
+                        true
+                );
+                Pecados.sumarReincidencia(dueno);
+                Verdugo.invocar(dueno);
+            } else {
+                Pecados.ajustar(dueno, d.getString("be_cat"), -d.getInt("be_pts"));
+                dueno.sendMessage(new StringTextComponent(
+                        "Testigo silenciado. Crimen impune."), Util.NIL_UUID);
+            }
         }
     }
 }
