@@ -115,17 +115,4 @@ public class buho<T extends Entity> extends EntityModel<T> {
 	}
 }
 
-/*
- * SI TU PROYECTO USA MAPPINGS MCP EN LUGAR DE LOS OFICIALES
- * (se ve en build.gradle: la linea "mappings channel:" dice 'snapshot' o 'stable'),
- * cambia estos nombres en TODO el archivo:
- *
- *   texWidth / texHeight          ->  textureWidth / textureHeight
- *   texOffs(u, v)                 ->  setTextureOffset(u, v)
- *   setPos(x, y, z)               ->  setRotationPoint(x, y, z)
- *   xRot / yRot / zRot            ->  rotateAngleX / rotateAngleY / rotateAngleZ
- *   (pieza).x / .y / .z           ->  (pieza).rotationPointX / rotationPointY / rotationPointZ
- *   setupAnim(...)                ->  setRotationAngles(...)
- *   renderToBuffer(...)           ->  render(...)   (el del modelo, no el de cada pieza)
- *   attackTime                    ->  swingProgress
- */
+
