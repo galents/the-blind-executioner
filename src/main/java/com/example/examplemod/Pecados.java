@@ -15,6 +15,7 @@ public class Pecados {
 
     private static void sumar(PlayerEntity p, String llave, int cantidad) {
         p.getPersistentData().putInt(llave, get(p, llave) + cantidad);
+        SincronizadorHud.sincronizar(p);
     }
 
     public static int getSangre(PlayerEntity p) { return get(p, LLAVE_SANGRE); }
@@ -32,11 +33,13 @@ public class Pecados {
         p.getPersistentData().putInt(LLAVE_CODICIA, 0);
         p.getPersistentData().putInt(LLAVE_COBARDIA, 0);
         p.getPersistentData().putInt(LLAVE_REINCIDENCIAS, 0);
+        SincronizadorHud.sincronizar(p);
     }
 
     public static void ajustar(PlayerEntity p, String categoria, int delta) {
         String llave = "be_" + categoria;
         int nuevo = Math.max(0, get(p, llave) + delta);
         p.getPersistentData().putInt(llave, nuevo);
+        SincronizadorHud.sincronizar(p);
     }
 }

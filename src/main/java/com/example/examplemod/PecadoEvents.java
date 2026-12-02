@@ -6,8 +6,6 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.merchant.villager.VillagerEntity;
 import net.minecraft.entity.passive.AnimalEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Util;
-import net.minecraft.util.text.StringTextComponent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -31,10 +29,6 @@ public class PecadoEvents {
 
         if (puntos > 0) {
             Pecados.sumarCodicia(player, puntos);
-            player.sendMessage(
-                new StringTextComponent("Codicia: " + Pecados.getCodicia(player)),
-                Util.NIL_UUID
-            );
             Testigos.reportar(player, "codicia", puntos);
         }
     }
@@ -62,10 +56,6 @@ public class PecadoEvents {
 
         if (puntos > 0) {
             Pecados.sumarSangre(player, puntos);
-            player.sendMessage(
-                new StringTextComponent("Sangre: " + Pecados.getSangre(player)),
-                Util.NIL_UUID
-            );
             Testigos.reportar(player, "sangre", puntos);
         }
     }

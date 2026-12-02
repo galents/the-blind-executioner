@@ -3,8 +3,6 @@ package com.example.examplemod;
 import net.minecraft.entity.monster.MonsterEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.CompoundNBT;
-import net.minecraft.util.Util;
-import net.minecraft.util.text.StringTextComponent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -49,8 +47,6 @@ public class Cobardia {
         if (Math.sqrt(dx * dx + dz * dz) >= 20) {
             d.putBoolean("be_huyendo", false);
             Pecados.sumarCobardia(p, 1);
-            p.sendMessage(new StringTextComponent(
-                    "Cobardia: " + Pecados.getCobardia(p)), Util.NIL_UUID);
             Testigos.reportar(p, "cobardia", 1);
         }
     }
