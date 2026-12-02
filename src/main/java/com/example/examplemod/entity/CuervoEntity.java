@@ -5,8 +5,10 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.MobEntity;
 import net.minecraft.entity.ai.attributes.AttributeModifierMap;
 import net.minecraft.entity.ai.attributes.Attributes;
+import net.minecraft.entity.ai.goal.HurtByTargetGoal;
 import net.minecraft.entity.ai.goal.LookAtGoal;
 import net.minecraft.entity.ai.goal.LookRandomlyGoal;
+import net.minecraft.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.entity.ai.goal.SwimGoal;
 import net.minecraft.entity.ai.goal.WaterAvoidingRandomWalkingGoal;
 import net.minecraft.entity.player.PlayerEntity;
@@ -17,10 +19,14 @@ import net.minecraft.particles.ItemParticleData;
 import net.minecraft.particles.ParticleTypes;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvents;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.server.ServerWorld;
 
 public class CuervoEntity extends CreatureEntity {
+
+    private float vueloAnterior;
+    private float vueloActual;
 
     public CuervoEntity(EntityType<? extends CreatureEntity> type, World world) {
         super(type, world);
@@ -30,16 +36,24 @@ public class CuervoEntity extends CreatureEntity {
     public static AttributeModifierMap.MutableAttribute crearAtributos() {
         return MobEntity.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 10.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.30D);
+                .add(Attributes.MOVEMENT_SPEED, 0.30D)
+                .add(Attributes.ATTACK_DAMAGE, 3.0D);
     }
 
     // IA AMBIENTAL EN REPOSO: camina lento y te observa fijamente si te acercas
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new SwimGoal(this));
-        this.goalSelector.addGoal(1, new WaterAvoidingRandomWalkingGoal(this, 0.65D));
-        this.goalSelector.addGoal(2, new LookAtGoal(this, PlayerEntity.class, 16.0F, 1.0F));
-        this.goalSelector.addGoal(3, new LookRandomlyGoal(this));
+        this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.15D, false));
+        this.goalSelector.addGoal(2, new WaterAvoidingRandomWalkingGoal(this, 0.65D));
+        this.goalSelector.addGoal(3, new LookAtGoal(this, PlayerEntity.class, 16.0F, 1.0F));
+        this.goalSelector.addGoal(4, new LookRandomlyGoal(this));
+        this.targetSelector.addGoal(1, new HurtByTargetGoal(this) {
+            @Override
+            public boolean canUse() {
+                return !CuervoEntity.this.getPersistentData().getBoolean("be_delatando") && super.canUse();
+            }
+        });
     }
 
     // 1) SONIDO Y PARTICULAS AL APARECER
@@ -67,10 +81,20 @@ public class CuervoEntity extends CreatureEntity {
         }
     }
 
+    public float flightPose(float parcial) {
+        return MathHelper.lerp(MathHelper.clamp(parcial, 0.0F, 1.0F), vueloAnterior, vueloActual);
+    }
+
     // 2) ESTELA Y ALETEO MIENTRAS HUYE HACIA EL CIELO
     @Override
     public void aiStep() {
         super.aiStep();
+
+        if (level.isClientSide) {
+            vueloAnterior = vueloActual;
+            boolean enVuelo = isAlive() && (isNoGravity() || (!isOnGround() && !isInWater()));
+            vueloActual = MathHelper.clamp(vueloActual + (enVuelo ? 0.20F : -0.20F), 0.0F, 1.0F);
+        }
 
         if (!this.level.isClientSide) {
             boolean delatando = this.getPersistentData().getBoolean("be_delatando");
@@ -80,10 +104,6 @@ public class CuervoEntity extends CreatureEntity {
         }
 
         if (this.isAlive() && this.isNoGravity()) {
-            this.yRot += 6.0F;
-            this.yBodyRot = this.yRot;
-            this.yHeadRot = this.yRot;
-
             if (!this.level.isClientSide && this.level instanceof ServerWorld) {
                 ServerWorld sw = (ServerWorld) this.level;
 

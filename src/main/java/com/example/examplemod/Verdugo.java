@@ -5,8 +5,11 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import com.example.examplemod.entity.VerdugoEntity;
+import com.example.examplemod.network.PaqueteAvisoHud;
+import com.example.examplemod.network.RedMod;
 
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.MoverType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.ServerPlayerEntity;
 import net.minecraft.nbt.CompoundNBT;
@@ -14,8 +17,9 @@ import net.minecraft.particles.ParticleTypes;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvents;
-import net.minecraft.util.Util;
 import net.minecraft.util.text.StringTextComponent;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.vector.Vector3d;
 import net.minecraft.world.server.ServerWorld;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
@@ -27,7 +31,8 @@ import net.minecraftforge.fml.common.Mod;
 public class Verdugo {
 
     public static final String TAG = "be_verdugo";
-    public static final int DURACION = 400; // Valor base de respaldo
+    public static final int DURACION = 20 * 20;
+    private static final java.util.Map<VerdugoEntity, TelemetriaArena> RONDAS = new java.util.WeakHashMap<>();
     private static final Queue<Runnable> TAREAS_FIN_TICK = new ConcurrentLinkedQueue<>();
 
     @SubscribeEvent
@@ -66,23 +71,23 @@ public class Verdugo {
         TAREAS_FIN_TICK.add(() -> {
             if (!sp.isAlive() || sp.connection == null) return;
             DimensionArena.enviarAArena(sp);
+            if (!sp.level.dimension().equals(DimensionArena.ARENA_KEY)) return;
 
             // Evita invocar dos verdugos para el mismo jugador
             List<VerdugoEntity> cercanos = sp.level.getEntitiesOfClass(
                     VerdugoEntity.class, sp.getBoundingBox().inflate(128));
             for (VerdugoEntity otro : cercanos) {
-                if (otro.getPersistentData().getBoolean(TAG)) return;
+                if (esDe(otro, sp)) return;
             }
 
             VerdugoEntity v = ModEntities.VERDUGO.get().create(sp.level);
             if (v == null) return;
 
-            int duracionTicks = getDuracionPorNivel(nivel);
             String titulo = getNombreNivel(nivel);
 
-            v.moveTo(sp.getX() + 15, sp.getY() + 3, sp.getZ(), 0, 0);
-            v.setCustomName(new StringTextComponent("El Verdugo [" + titulo + "]"));
-            v.setCustomNameVisible(true);
+            double altura = DimensionArena.PISO_Y + 1.0D;
+            v.moveTo(0.5D, altura, -7.5D, 0.0F, 0.0F);
+            v.setCustomName(new StringTextComponent("The Executioner [" + titulo + "]"));
             v.setNoAi(true);
             v.setNoGravity(true);
             v.setInvulnerable(true);
@@ -90,31 +95,32 @@ public class Verdugo {
             CompoundNBT d = v.getPersistentData();
             d.putBoolean(TAG, true);
             d.putInt("be_nivel", nivel);
-            d.putInt("be_vduracion", duracionTicks);
+            d.putInt("be_quietud", 0);
             d.putInt("be_vticks", 0);
             d.putInt("be_cd", 0);
             d.putInt("be_ataque_prep", 0);
             d.putInt("be_snd_cd", 0);
             d.putInt("be_onda_cd", 0);
             d.putUUID("be_vdueno", sp.getUUID());
-            d.putDouble("be_hx", sp.getX());
-            d.putDouble("be_hy", sp.getY() + 1);
-            d.putDouble("be_hz", sp.getZ());
+            iniciarAproximacion(d, sp);
 
+            v.registrarPosicionDelJugador(sp);
+            if (!sp.level.addFreshEntity(v)) return;
             sp.getPersistentData().putBoolean("be_bloqueo_cura", nivel >= 3);
-            sp.level.addFreshEntity(v);
+            RONDAS.put(v, new TelemetriaArena(sp));
+            sp.getPersistentData().putString("be_sentencia_anterior", sentencia);
+            SincronizadorHud.sincronizar(sp);
 
-            int segundos = duracionTicks / 20;
-            String avisoExtra = (nivel >= 3) ? " §4[Curacion bloqueada]" : "";
-            sp.sendMessage(new StringTextComponent(
-                    "El Verdugo viene (" + titulo + "). Agachate y no hagas ruido por " + segundos + " segundos." + avisoExtra),
-                    Util.NIL_UUID);
+            String instruccion = "Qu\u00e9date inm\u00f3vil 20 segundos. Moverte reinicia el contador.";
+            if (nivel >= 3) instruccion += " curaci\u00f3n bloqueada.";
+            RedMod.enviarAJugador(sp, new PaqueteAvisoHud("The Executioner se acerca", titulo, instruccion));
         });
     }
 
     @SubscribeEvent
     public static void alActualizar(LivingEvent.LivingUpdateEvent event) {
-        LivingEntity e = event.getEntityLiving();
+        if (!(event.getEntityLiving() instanceof VerdugoEntity)) return;
+        VerdugoEntity e = (VerdugoEntity) event.getEntityLiving();
         if (e.level.isClientSide()) return;
 
         CompoundNBT d = e.getPersistentData();
@@ -122,6 +128,8 @@ public class Verdugo {
 
         PlayerEntity owner = e.level.getPlayerByUUID(d.getUUID("be_vdueno"));
         if (owner == null || !owner.isAlive()) {
+            TelemetriaArena ronda = RONDAS.remove(e);
+            if (ronda != null) ronda.terminar(d.getInt("be_vticks"), owner == null ? null : false);
             if (owner != null) {
                 owner.getPersistentData().remove("be_bloqueo_cura");
                 owner.getPersistentData().remove("be_sentencia_actual");
@@ -133,14 +141,25 @@ public class Verdugo {
         }
 
         int nivel = Math.max(1, d.getInt("be_nivel"));
-        int duracionMax = d.contains("be_vduracion") ? d.getInt("be_vduracion") : getDuracionPorNivel(nivel);
         double velocidad = getVelocidadPorNivel(nivel);
+        boolean conPrediccion = d.contains("be_p_supervivencia");
+        double probabilidad = d.getDouble("be_p_supervivencia");
+        boolean sigiloso = "sigiloso".equals(d.getString("be_perfil_ia"));
+        int espera = conPrediccion ? d.getInt("be_espera_ia") : 0;
+        if (espera > 0) d.putInt("be_espera_ia", espera - 1);
+        if (conPrediccion) velocidad *= 0.85 + 0.5 * probabilidad + (sigiloso ? 0 : 0.10);
         double radioCaminar = getRadioCaminarPorNivel(nivel);
         double radioSaltar = getRadioSaltarPorNivel(nivel);
         float dano = getDanoPorNivel(nivel);
 
         int t = d.getInt("be_vticks") + 1;
         d.putInt("be_vticks", t);
+        boolean seMovio = e.registrarPosicionDelJugador(owner);
+        int quietudAnterior = d.getInt("be_quietud");
+        d.putInt("be_quietud", seMovio ? 0 : quietudAnterior + 1);
+        if (seMovio && quietudAnterior > 0) SincronizadorHud.sincronizar(owner);
+        TelemetriaArena ronda = RONDAS.get(e);
+        if (ronda != null) ronda.medir(owner, e, t);
 
         int sndCd = d.getInt("be_snd_cd");
         if (sndCd > 0) d.putInt("be_snd_cd", sndCd - 1);
@@ -148,13 +167,25 @@ public class Verdugo {
         int ondaCd = d.getInt("be_onda_cd");
         if (ondaCd > 0) d.putInt("be_onda_cd", ondaCd - 1);
 
+        boolean enArena = e.level.dimension().equals(DimensionArena.ARENA_KEY);
+        double alturaArena = DimensionArena.PISO_Y + 1.0D;
+        if (enArena) {
+            if (!DimensionArena.dentroDeLaSala(e)) {
+                e.moveTo(0.5D, alturaArena, -7.5D, 0.0F, 0.0F);
+                iniciarAproximacion(d, owner);
+            } else if (e.getY() != alturaArena) {
+                e.setPos(e.getX(), alturaArena, e.getZ());
+            }
+        }
+
         // 1) OIDO Y ONDAS VISUALES DE RUIDO
         boolean enAire = !owner.isOnGround();
         double radio = owner.isCrouching() ? 0 : (enAire ? radioSaltar : radioCaminar);
 
-        if (radio > 0 && e.distanceTo(owner) <= radio) {
+        boolean oyeMovimiento = seMovio && radio > 0.0D && e.distanceTo(owner) <= radio;
+        if (oyeMovimiento) {
             d.putDouble("be_hx", owner.getX());
-            d.putDouble("be_hy", owner.getY() + 1);
+            d.putDouble("be_hy", owner.getY());
             d.putDouble("be_hz", owner.getZ());
 
             // Anillo de particulas en los pies del jugador indicando el eco detectado
@@ -171,32 +202,47 @@ public class Verdugo {
             }
         }
 
+        if (t % 5 == 0) {
+            ((ServerWorld) e.level).sendParticles(ParticleTypes.ASH,
+                    e.getX(), e.getY() + 0.3D, e.getZ(), 3, 0.30D, 0.18D, 0.30D, 0.01D);
+        }
+
         // 2) TELEGRAFIA DEL ATAQUE (0.5s de preparacion antes del golpe)
         int cd = d.getInt("be_cd");
         if (cd > 0) d.putInt("be_cd", cd - 1);
 
         int prep = d.getInt("be_ataque_prep");
         if (prep > 0) {
-            // Se detiene mirando al jugador mientras alza el hacha
-            double dxObj = owner.getX() - e.getX();
-            double dzObj = owner.getZ() - e.getZ();
-            float yawObj = (float) (Math.atan2(dzObj, dxObj) * 180.0 / Math.PI) - 90.0F;
-            e.yRot = yawObj;
-            e.yBodyRot = yawObj;
-            e.yHeadRot = yawObj;
+            // Apunta al ruido al levantar el arma y mantiene el rumbo durante el tajo.
+            if (prep > 3 && d.contains("be_rumbo_ataque")) {
+                girarHacia(e, d.getFloat("be_rumbo_ataque"), 12.0F);
+            }
 
             prep--;
             d.putInt("be_ataque_prep", prep);
+            e.fijarImpactoEn(prep);
 
             if (prep == 0) {
                 e.level.playSound(null, e.getX(), e.getY(), e.getZ(),
-                        SoundEvents.PLAYER_ATTACK_STRONG, SoundCategory.HOSTILE, 1.4F, 0.5F);
+                        SoundEvents.PLAYER_ATTACK_STRONG, SoundCategory.HOSTILE, 1.2F, 0.65F);
+                e.level.playSound(null, e.getX(), e.getY(), e.getZ(),
+                        SoundEvents.ANVIL_LAND, SoundCategory.HOSTILE, 0.35F, 0.65F);
 
-                if (e.distanceTo(owner) < 3.1) {
-                    owner.hurt(DamageSource.mobAttack(e), dano);
-                    // Empuje seco acorde al golpe
-                    double norm = Math.max(0.1, Math.sqrt(dxObj * dxObj + dzObj * dzObj));
-                    owner.push((dxObj / norm) * 0.45, 0.25, (dzObj / norm) * 0.45);
+                double rumbo = Math.toRadians(e.yBodyRot);
+                double frenteX = -Math.sin(rumbo);
+                double frenteZ = Math.cos(rumbo);
+                ((ServerWorld) e.level).sendParticles(ParticleTypes.SWEEP_ATTACK,
+                        e.getX() + frenteX, e.getY() + 1.2D, e.getZ() + frenteZ,
+                        0, 0.0D, 0.0D, 0.0D, 0.0D);
+
+                double dx = owner.getX() - e.getX();
+                double dz = owner.getZ() - e.getZ();
+                double distanciaHorizontal = Math.hypot(dx, dz);
+                boolean alFrente = distanciaHorizontal < 0.1D
+                        || dx * frenteX + dz * frenteZ >= distanciaHorizontal * 0.35D;
+                if (alFrente && e.distanceTo(owner) < 3.1 && e.canSee(owner) && owner.hurt(DamageSource.mobAttack(e), dano)) {
+                    if (ronda != null) ronda.registrarGolpe(t);
+                    owner.push(frenteX * 0.45D, 0.25D, frenteZ * 0.45D);
                     owner.hurtMarked = true;
                 }
                 d.putInt("be_cd", 40);
@@ -204,64 +250,84 @@ public class Verdugo {
         } else {
             // 3) MOVIMIENTO: avanza hacia el ultimo punto donde te oyo
             double dx = d.getDouble("be_hx") - e.getX();
-            double dy = d.getDouble("be_hy") - e.getY();
+            double dy = enArena ? 0.0D : d.getDouble("be_hy") - e.getY();
             double dz = d.getDouble("be_hz") - e.getZ();
             double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            if (dist > 1.0) {
-                double paso = Math.min(velocidad, dist);
+            boolean aproximacionInicial = d.getBoolean("be_aproximacion_inicial");
+            double distanciaDeParada = aproximacionInicial ? 2.85D : 1.0D;
+            if (dist > distanciaDeParada && (aproximacionInicial || espera == 0)) {
+                double paso = Math.min(velocidad, dist - distanciaDeParada);
                 float yaw = (float) (Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0F;
-                e.moveTo(e.getX() + dx / dist * paso,
-                         e.getY() + dy / dist * paso,
-                         e.getZ() + dz / dist * paso, yaw, 0);
+                girarHacia(e, yaw, 8.0F);
+                Vector3d posicionAnterior = e.position();
+                e.move(MoverType.SELF, new Vector3d(dx, dy, dz).scale(paso / dist));
 
                 // Pasos pesados y cadenas cada 15 ticks
-                if (t % 15 == 0) {
+                if (t % 15 == 0 && e.position().distanceToSqr(posicionAnterior) > 1.0E-6D) {
                     e.level.playSound(null, e.getX(), e.getY(), e.getZ(),
-                            SoundEvents.IRON_GOLEM_STEP, SoundCategory.HOSTILE, 1.5F, 0.5F);
+                            SoundEvents.IRON_GOLEM_STEP, SoundCategory.HOSTILE, 1.25F, 0.65F);
                     e.level.playSound(null, e.getX(), e.getY(), e.getZ(),
-                            SoundEvents.CHAIN_STEP, SoundCategory.HOSTILE, 1.2F, 0.6F);
+                            SoundEvents.CHAIN_STEP, SoundCategory.HOSTILE, 0.8F, 0.70F + e.getRandom().nextFloat() * 0.12F);
                 }
             }
 
-            // Inicia telegrafia si esta en rango y sin cooldown
-            if (e.distanceTo(owner) < 2.6 && cd <= 0) {
-                d.putInt("be_ataque_prep", 10); // 10 ticks = 0.5 segundos para esquivar
-                e.level.playSound(null, e.getX(), e.getY(), e.getZ(),
-                        SoundEvents.PLAYER_ATTACK_SWEEP, SoundCategory.HOSTILE, 1.5F, 0.45F);
-                e.level.playSound(null, e.getX(), e.getY(), e.getZ(),
-                        SoundEvents.ANVIL_LAND, SoundCategory.HOSTILE, 0.5F, 0.4F);
-
-                if (e.level instanceof ServerWorld) {
-                    ((ServerWorld) e.level).sendParticles(ParticleTypes.SWEEP_ATTACK,
-                            e.getX(), e.getY() + 1.2D, e.getZ(),
-                            3, 0.4D, 0.2D, 0.4D, 0.0D);
+            if (aproximacionInicial && (oyeMovimiento || dist <= distanciaDeParada + 1.0E-6D)) {
+                d.putBoolean("be_aproximacion_inicial", false);
+                if (!oyeMovimiento) {
+                    d.putDouble("be_hx", e.getX());
+                    d.putDouble("be_hz", e.getZ());
                 }
             }
-        }
 
-        // Latido por cercania cuando esta a menos de 7 bloques
-        if (e.distanceTo(owner) < 7.0 && t % 20 == 0) {
-            e.level.playSound(null, owner.getX(), owner.getY(), owner.getZ(),
-                    SoundEvents.NOTE_BLOCK_BASEDRUM, SoundCategory.HOSTILE, 1.2F, 0.5F);
+            // Hace falta un ruido nuevo para iniciar otro tajo.
+            if (oyeMovimiento && e.distanceTo(owner) < 2.6D && cd <= 0 && e.canSee(owner)) {
+                double dxObjetivo = owner.getX() - e.getX();
+                double dzObjetivo = owner.getZ() - e.getZ();
+                float rumboAtaque = Math.hypot(dxObjetivo, dzObjetivo) < 0.1D ? e.yBodyRot
+                        : (float) Math.toDegrees(Math.atan2(dzObjetivo, dxObjetivo)) - 90.0F;
+                d.putFloat("be_rumbo_ataque", rumboAtaque);
+                d.putInt("be_ataque_prep", VerdugoEntity.TICKS_PREPARACION);
+                e.fijarImpactoEn(VerdugoEntity.TICKS_PREPARACION);
+                e.level.playSound(null, e.getX(), e.getY(), e.getZ(),
+                        SoundEvents.CHAIN_BREAK, SoundCategory.HOSTILE, 0.7F, 0.65F);
+            }
         }
 
         // 4) VEREDICTO: sobreviviste
-        if (t >= duracionMax) {
+        if (ticksRestantes(e) == 0 && owner.isAlive()) {
+            if (ronda != null) {
+                RONDAS.remove(e);
+                ronda.terminar(t, true);
+            }
             owner.getPersistentData().remove("be_bloqueo_cura");
             owner.getPersistentData().remove("be_sentencia_actual");
             Pecados.reiniciar(owner);
-            owner.sendMessage(new StringTextComponent(
-                    "Sobreviviste. El Verdugo baja el hacha y te perdona."), Util.NIL_UUID);
             e.remove();
             if (owner instanceof ServerPlayerEntity) {
                 ServerPlayerEntity sp = (ServerPlayerEntity) owner;
                 TAREAS_FIN_TICK.add(() -> {
                     if (sp.isAlive() && sp.connection != null) {
                         DimensionArena.regresarDeArena(sp);
+                        RedMod.enviarAJugador(sp,
+                                new PaqueteAvisoHud("Sobreviviste", "The Executioner baja el hacha"));
                     }
                 });
             }
         }
+    }
+
+    private static void iniciarAproximacion(CompoundNBT datos, PlayerEntity jugador) {
+        datos.putBoolean("be_aproximacion_inicial", true);
+        datos.putDouble("be_hx", jugador.getX());
+        datos.putDouble("be_hy", jugador.getY());
+        datos.putDouble("be_hz", jugador.getZ());
+    }
+
+    private static void girarHacia(VerdugoEntity verdugo, float rumbo, float maximoPorTick) {
+        float diferencia = MathHelper.wrapDegrees(rumbo - verdugo.yRot);
+        verdugo.yRot += MathHelper.clamp(diferencia, -maximoPorTick, maximoPorTick);
+        verdugo.yBodyRot = verdugo.yRot;
+        verdugo.yHeadRot = verdugo.yRot;
     }
 
     private static void generarOndaRuido(ServerWorld sw, PlayerEntity p, boolean ruidoAlto) {
@@ -291,10 +357,14 @@ public class Verdugo {
         return "N1 - Peaje";
     }
 
-    private static int getDuracionPorNivel(int nivel) {
-        if (nivel == 3) return 700; // 35 segundos
-        if (nivel == 2) return 500; // 25 segundos
-        return 300; // 15 segundos
+    public static int ticksRestantes(VerdugoEntity verdugo) {
+        return Math.max(0, DURACION - verdugo.getPersistentData().getInt("be_quietud"));
+    }
+
+    public static boolean esDe(VerdugoEntity verdugo, PlayerEntity jugador) {
+        CompoundNBT datos = verdugo.getPersistentData();
+        return datos.getBoolean(TAG) && datos.hasUUID("be_vdueno")
+                && jugador.getUUID().equals(datos.getUUID("be_vdueno"));
     }
 
     private static double getVelocidadPorNivel(int nivel) {

@@ -2,12 +2,14 @@ package com.example.examplemod;
 
 import java.util.List;
 
+import com.example.examplemod.entity.CuervoEntity;
 import com.example.examplemod.entity.VerdugoEntity;
 import com.example.examplemod.client.PaqueteSincronizarHud;
 import com.example.examplemod.network.RedMod;
 
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.ServerPlayerEntity;
+import net.minecraft.nbt.CompoundNBT;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -23,21 +25,37 @@ public class SincronizadorHud {
         boolean enArena = sp.level.dimension().equals(DimensionArena.ARENA_KEY);
         int ticksRestantes = 0;
         float distanciaVerdugo = -1.0F;
+        float riesgoIA = -1.0F;
 
         if (enArena) {
             List<VerdugoEntity> verdugos = sp.level.getEntitiesOfClass(
                     VerdugoEntity.class, sp.getBoundingBox().inflate(128));
             for (VerdugoEntity v : verdugos) {
-                if (v.getPersistentData().getBoolean(Verdugo.TAG)) {
-                    int transcurridos = v.getPersistentData().getInt("be_vticks");
-                    ticksRestantes = Math.max(0, Verdugo.DURACION - transcurridos);
+                if (Verdugo.esDe(v, sp)) {
+                    ticksRestantes = Verdugo.ticksRestantes(v);
                     distanciaVerdugo = v.distanceTo(sp);
+                    if (v.getPersistentData().contains("be_p_supervivencia")) {
+                        riesgoIA = 1 - (float) v.getPersistentData().getDouble("be_p_supervivencia");
+                    }
                     break;
                 }
             }
         }
 
         int nivelRuido = sp.isCrouching() ? 0 : (!sp.isOnGround() ? 2 : 1);
+
+        int ticksTestigo = 0;
+        for (CuervoEntity cuervo : sp.level.getEntitiesOfClass(
+                CuervoEntity.class, sp.getBoundingBox().inflate(32), CuervoEntity::isAlive)) {
+            CompoundNBT datos = cuervo.getPersistentData();
+            if (datos.getBoolean("be_delatando") && datos.hasUUID("be_dueno")
+                    && sp.getUUID().equals(datos.getUUID("be_dueno"))) {
+                int restantes = Testigos.TICKS_ESCAPE - datos.getInt("be_ticks");
+                if (restantes > 0 && (ticksTestigo == 0 || restantes < ticksTestigo)) {
+                    ticksTestigo = restantes;
+                }
+            }
+        }
 
         PaqueteSincronizarHud paquete = new PaqueteSincronizarHud(
                 Pecados.getSangre(sp),
@@ -47,7 +65,7 @@ public class SincronizadorHud {
                 enArena,
                 ticksRestantes,
                 nivelRuido,
-                distanciaVerdugo
+                distanciaVerdugo, riesgoIA, ticksTestigo
         );
 
         RedMod.enviarAJugador(sp, paquete);

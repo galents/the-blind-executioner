@@ -2,9 +2,13 @@ package com.example.examplemod.entity;
 
 import java.util.List;
 
+import com.example.examplemod.ArbolDecision;
+import com.example.examplemod.ClienteIA;
 import com.example.examplemod.DimensionArena;
 import com.example.examplemod.ModEntities;
 import com.example.examplemod.Pecados;
+import com.example.examplemod.network.PaqueteAvisoHud;
+import com.example.examplemod.network.RedMod;
 
 import net.minecraft.entity.CreatureEntity;
 import net.minecraft.entity.EntityType;
@@ -19,7 +23,7 @@ import net.minecraft.particles.ParticleTypes;
 import net.minecraft.util.Hand;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvents;
-import net.minecraft.util.Util;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.StringTextComponent;
 import net.minecraft.world.World;
 import net.minecraft.world.server.ServerWorld;
@@ -34,6 +38,7 @@ public class BuhoEntity extends CreatureEntity {
 
     public static final String TAG = "be_buho_presagio";
     private static final int DURACION_PRESAGIO = 300; // 15 segundos
+    private static final int ENFRIAMIENTO_PRESAGIO = 6000; // 5 minutos
 
     public BuhoEntity(EntityType<? extends CreatureEntity> type, World world) {
         super(type, world);
@@ -53,7 +58,6 @@ public class BuhoEntity extends CreatureEntity {
 
         ServerPlayerEntity p = (ServerPlayerEntity) event.player;
         if (p.level.dimension().equals(DimensionArena.ARENA_KEY)) return;
-        if (p.level.isDay()) return;
 
         CompoundNBT pData = p.getPersistentData();
         int cd = pData.getInt("be_buho_cd");
@@ -62,41 +66,65 @@ public class BuhoEntity extends CreatureEntity {
             return;
         }
 
-        // Revisa cada 10 segundos (200 ticks)
-        if (p.tickCount % 200 != 0) return;
+        // Revisa cada 10 segundos durante la noche.
+        if (p.level.isDay() || p.tickCount % 200 != 0) return;
 
         int totalPecados = Pecados.getSangre(p) + Pecados.getCodicia(p) + Pecados.getCobardia(p);
         if (totalPecados < 3) return;
 
-        // 12% de probabilidad por chequeo nocturno
-        if (p.getRandom().nextFloat() > 0.12F) return;
+        int nivel = amenaza(p);
+        float probabilidad = nivel >= 3 ? 0.45F : nivel == 2 ? 0.25F : 0.12F;
+        if (p.getRandom().nextFloat() >= probabilidad) return;
 
-        List<BuhoEntity> cercanos = p.level.getEntitiesOfClass(
-                BuhoEntity.class, p.getBoundingBox().inflate(32));
-        if (!cercanos.isEmpty()) return;
+        if (invocarPresagio(p)) pData.putInt("be_buho_cd", ENFRIAMIENTO_PRESAGIO);
+    }
 
-        BuhoEntity buho = ModEntities.BUHO.get().create(p.level);
-        if (buho == null) return;
+    private static int amenaza(PlayerEntity jugador) {
+        return ArbolDecision.nivelAmenaza(Pecados.getSangre(jugador), Pecados.getCodicia(jugador),
+                Pecados.getCobardia(jugador), Pecados.getReincidencias(jugador));
+    }
 
-        double angulo = p.getRandom().nextDouble() * Math.PI * 2;
-        double bx = p.getX() + Math.cos(angulo) * 8.0;
-        double bz = p.getZ() + Math.sin(angulo) * 8.0;
-        buho.moveTo(bx, p.getY() + 2.0, bz, 0, 0);
-        buho.setCustomName(new StringTextComponent("Buho de Presagio"));
-        buho.setNoGravity(true);
+    public static boolean invocarPresagio(ServerPlayerEntity jugador) {
+        if (jugador.level.dimension().equals(DimensionArena.ARENA_KEY)) return false;
+        List<BuhoEntity> cercanos = jugador.level.getEntitiesOfClass(BuhoEntity.class,
+                jugador.getBoundingBox().inflate(32), buho -> buho.isAlive()
+                        && buho.getPersistentData().hasUUID("be_bdueno")
+                        && jugador.getUUID().equals(buho.getPersistentData().getUUID("be_bdueno")));
+        if (!cercanos.isEmpty()) return false;
 
-        CompoundNBT d = buho.getPersistentData();
-        d.putBoolean(TAG, true);
-        d.putInt("be_bticks", 0);
-        d.putUUID("be_bdueno", p.getUUID());
+        BuhoEntity buho = ModEntities.BUHO.get().create(jugador.level);
+        if (buho == null) return false;
 
-        p.level.addFreshEntity(buho);
-        pData.putInt("be_buho_cd", 6000); // Cooldown de 5 minutos
-
-        p.level.playSound(null, bx, p.getY() + 2.0, bz,
-                SoundEvents.AMBIENT_CAVE, SoundCategory.AMBIENT, 1.2F, 0.7F);
-        p.sendMessage(new StringTextComponent(
-                "§7Un Buho de Presagio te observa en la oscuridad... Acercate e interactua con el."), Util.NIL_UUID);
+        int nivel = amenaza(jugador);
+        int perdon = nivel >= 3 ? 2 : 1;
+        double distancia = nivel >= 2 ? 1.8D : 2.7D;
+        double rumbo = Math.toRadians(jugador.yRot);
+        double altura = jugador.getY() + 0.35D;
+        for (int i = 0; i < 8; i++) {
+            double angulo = rumbo + i * Math.PI / 4.0D;
+            buho.moveTo(jugador.getX() - Math.sin(angulo) * distancia, altura,
+                    jugador.getZ() + Math.cos(angulo) * distancia, 0.0F, 0.0F);
+            if (jugador.level.noCollision(buho) && jugador.canSee(buho)) {
+                buho.setCustomName(new StringTextComponent("Omen Owl"));
+                buho.setNoGravity(true);
+                CompoundNBT datos = buho.getPersistentData();
+                datos.putBoolean(TAG, true);
+                datos.putInt("be_nivel_amenaza", nivel);
+                datos.putInt("be_perdon", perdon);
+                datos.putUUID("be_bdueno", jugador.getUUID());
+                datos.putDouble("be_altura_base", altura);
+                if (!jugador.level.addFreshEntity(buho)) return false;
+                jugador.level.playSound(null, buho.getX(), altura, buho.getZ(),
+                        SoundEvents.AMBIENT_CAVE, SoundCategory.AMBIENT, 1.2F, 0.7F);
+                ClienteIA.reflejarAccion(jugador, "Buho: ofrece clemencia");
+                ClienteIA.registrar("ArbolDecision: Omen Owl ofrece hasta " + perdon
+                        + " puntos de clemencia a " + distancia + " bloques por amenaza N" + nivel);
+                RedMod.enviarAJugador(jugador, new PaqueteAvisoHud("Omen Owl",
+                        "15 s para reducir hasta " + perdon + " de tu pecado mayor", "Ag\u00e1chate y haz clic derecho con la mano principal vac\u00eda."));
+                return true;
+            }
+        }
+        return false;
     }
 
     // Mira al jugador mientras flota y desaparece a los 15 segundos
@@ -106,18 +134,26 @@ public class BuhoEntity extends CreatureEntity {
         if (e.level.isClientSide() || !(e instanceof BuhoEntity)) return;
 
         CompoundNBT d = e.getPersistentData();
-        if (!d.getBoolean(TAG)) return;
+        if (!d.getBoolean(TAG) || !d.hasUUID("be_bdueno") || !e.isAlive()) return;
 
         int t = d.getInt("be_bticks") + 1;
         d.putInt("be_bticks", t);
+
+        if (!d.contains("be_altura_base")) d.putDouble("be_altura_base", e.getY());
+        int nivel = d.getInt("be_nivel_amenaza");
+        double altura = d.getDouble("be_altura_base") + Math.sin(t * 0.18D) * (nivel >= 2 ? 0.28D : 0.16D);
+        if (e.level.noCollision(e, e.getBoundingBox().move(0.0D, altura - e.getY(), 0.0D))) {
+            e.setPos(e.getX(), altura, e.getZ());
+        }
 
         PlayerEntity dueno = e.level.getPlayerByUUID(d.getUUID("be_bdueno"));
         if (dueno != null) {
             double dx = dueno.getX() - e.getX();
             double dz = dueno.getZ() - e.getZ();
             float yaw = (float) (Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0F;
-            e.yRot = yaw;
-            e.yHeadRot = yaw;
+            e.yRot += MathHelper.clamp(MathHelper.wrapDegrees(yaw - e.yRot), -8.0F, 8.0F);
+            e.yBodyRot = e.yRot;
+            e.yHeadRot = e.yRot;
         }
 
         if (t >= DURACION_PRESAGIO) {
@@ -138,8 +174,15 @@ public class BuhoEntity extends CreatureEntity {
         BuhoEntity buho = (BuhoEntity) event.getTarget();
         if (!buho.getPersistentData().getBoolean(TAG)) return;
 
-        PlayerEntity p = event.getPlayer();
-        if (p.level.isClientSide()) return;
+        if (!(event.getPlayer() instanceof ServerPlayerEntity) || !buho.isAlive()) return;
+        ServerPlayerEntity p = (ServerPlayerEntity) event.getPlayer();
+        CompoundNBT datos = buho.getPersistentData();
+        if (!datos.hasUUID("be_bdueno") || !p.getUUID().equals(datos.getUUID("be_bdueno"))) return;
+        if (!p.isCrouching() || !p.getMainHandItem().isEmpty()) {
+            RedMod.enviarAJugador(p, new PaqueteAvisoHud("Pide clemencia",
+                    "Ag\u00e1chate e interact\u00faa con la mano principal vac\u00eda"));
+            return;
+        }
 
         int sangre = Pecados.getSangre(p);
         int codicia = Pecados.getCodicia(p);
@@ -157,9 +200,12 @@ public class BuhoEntity extends CreatureEntity {
         }
 
         if (mayorVal > 0) {
-            Pecados.ajustar(p, mayorCat, -1);
-            p.sendMessage(new StringTextComponent(
-                    "§bEl Buho acepta tu arrepentimiento (-1 en " + mayorCat + ")."), Util.NIL_UUID);
+            int perdon = Math.min(mayorVal, Math.max(1, datos.getInt("be_perdon")));
+            Pecados.ajustar(p, mayorCat, -perdon);
+            ClienteIA.reflejarAccion(p, "Buho: -" + perdon + " en " + mayorCat);
+            RedMod.enviarAJugador(p, new PaqueteAvisoHud("Clemencia concedida", "-" + perdon + " en " + mayorCat));
+        } else {
+            RedMod.enviarAJugador(p, new PaqueteAvisoHud("Nada que perdonar", "Omen Owl se retira"));
         }
 
         if (buho.level instanceof ServerWorld) {

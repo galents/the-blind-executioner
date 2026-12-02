@@ -3,23 +3,22 @@ package com.example.examplemod;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import com.example.examplemod.entity.VerdugoEntity;
 
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.LanternBlock;
-import net.minecraft.block.RedstoneWallTorchBlock;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.VineBlock;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.projectile.FireballEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.ServerPlayerEntity;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.CompoundNBT;
 import net.minecraft.potion.Effects;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.Direction;
 import net.minecraft.util.RegistryKey;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -28,6 +27,7 @@ import net.minecraft.world.IWorld;
 import net.minecraft.world.World;
 import net.minecraft.world.server.ServerWorld;
 import net.minecraftforge.common.util.ITeleporter;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.world.BlockEvent;
@@ -42,9 +42,17 @@ public class DimensionArena {
             new ResourceLocation("blindexecutioner", "arena")
     );
 
-    public static final int PISO_Y = 64;
-    public static final int RADIO = 22;  // Arena de 45x45 bloques
-    public static final int ALTURA = 20; // Techo alto para cadenas y puente
+    // Construye la sala por encima de los recintos de versiones anteriores (Y=64..85).
+    public static final int PISO_Y = 128;
+    private static final int MURO_X = 9;
+    private static final int MURO_Z = 11;
+    private static final int TECHO_Y = PISO_Y + 8; // Siete bloques libres
+
+    static boolean dentroDeLaSala(Entity entidad) {
+        return Math.abs(entidad.getX() - 0.5D) < MURO_X - 0.5D
+                && Math.abs(entidad.getZ() - 0.5D) < MURO_Z - 0.5D
+                && entidad.getY() >= PISO_Y + 1 && entidad.getY() < TECHO_Y;
+    }
 
     public static void enviarAArena(ServerPlayerEntity player) {
         MinecraftServer server = player.getServer();
@@ -65,8 +73,11 @@ public class DimensionArena {
         player.removeEffect(Effects.INVISIBILITY);
 
         construirArena(arena);
-        // Te coloca en el extremo sur mirando hacia el centro y el puente
-        player.changeDimension(arena, new TeletransporteSinPortal(0.5, PISO_Y + 1.0, 13.5, 180.0F));
+        if (player.level == arena) {
+            colocarEnEntradaSiEstaFuera(player);
+        } else {
+            player.changeDimension(arena, new TeletransporteSinPortal(0.5, PISO_Y + 1.0, 8.5, 180.0F));
+        }
     }
 
     public static void regresarDeArena(ServerPlayerEntity player) {
@@ -106,11 +117,14 @@ public class DimensionArena {
         ServerPlayerEntity sp = (ServerPlayerEntity) event.getPlayer();
         if (!sp.level.dimension().equals(ARENA_KEY)) return;
 
+        construirArena(sp.getLevel());
+        colocarEnEntradaSiEstaFuera(sp);
+
         List<VerdugoEntity> verdugos = sp.level.getEntitiesOfClass(
                 VerdugoEntity.class, sp.getBoundingBox().inflate(128));
         boolean hayVerdugo = false;
         for (VerdugoEntity v : verdugos) {
-            if (v.getPersistentData().getBoolean(Verdugo.TAG)) {
+            if (Verdugo.esDe(v, sp)) {
                 hayVerdugo = true;
                 break;
             }
@@ -150,202 +164,73 @@ public class DimensionArena {
         }
     }
 
-    private static void construirArena(ServerWorld arena) {
-        Random rand = new Random(666165L); // Semilla fija para desgaste consistente
+    @SubscribeEvent
+    public static void bloquearHostilesAjenos(EntityJoinWorldEvent event) {
+        if (event.getWorld() instanceof ServerWorld && event.getWorld().dimension().equals(ARENA_KEY)
+                && esHostilAjeno(event.getEntity())) {
+            event.setCanceled(true);
+        }
+    }
 
+    private static boolean esHostilAjeno(Entity entidad) {
+        return (entidad instanceof IMob && !(entidad instanceof VerdugoEntity))
+                || entidad instanceof FireballEntity;
+    }
+
+    private static void colocarEnEntradaSiEstaFuera(ServerPlayerEntity jugador) {
+        if (!dentroDeLaSala(jugador)) {
+            jugador.connection.teleport(0.5D, PISO_Y + 1.0D, 8.5D, 180.0F, 0.0F);
+        }
+    }
+
+    private static void construirArena(ServerWorld arena) {
+        Random rand = new Random(666165L);
         BlockState bedrock = Blocks.BEDROCK.defaultBlockState();
         BlockState aire = Blocks.AIR.defaultBlockState();
         BlockState barrotes = Blocks.IRON_BARS.defaultBlockState();
         BlockState cadena = Blocks.CHAIN.defaultBlockState();
-        BlockState linternaColgante = Blocks.SOUL_LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
-        BlockState linternaSuelo = Blocks.SOUL_LANTERN.defaultBlockState();
-        BlockState magma = Blocks.MAGMA_BLOCK.defaultBlockState();
-        BlockState telarana = Blocks.COBWEB.defaultBlockState();
-        BlockState cincelada = Blocks.CHISELED_POLISHED_BLACKSTONE.defaultBlockState();
+        BlockState linterna = Blocks.SOUL_LANTERN.defaultBlockState();
+        BlockState colgante = linterna.setValue(LanternBlock.HANGING, true);
 
-        // 1. CAJA BASE: Piso, muros exteriores y techo sellado
-        for (int x = -RADIO - 1; x <= RADIO + 1; x++) {
-            for (int z = -RADIO - 1; z <= RADIO + 1; z++) {
-                boolean esExterior = Math.abs(x) == RADIO + 1 || Math.abs(z) == RADIO + 1;
-                boolean esMuro = Math.abs(x) == RADIO || Math.abs(z) == RADIO;
+        for (int x = -MURO_X - 1; x <= MURO_X + 1; x++) {
+            for (int z = -MURO_Z - 1; z <= MURO_Z + 1; z++) {
+                boolean exterior = Math.abs(x) > MURO_X || Math.abs(z) > MURO_Z;
+                boolean muro = Math.abs(x) == MURO_X || Math.abs(z) == MURO_Z;
 
-                // Capa indestructibe bajo el piso y sobre el techo
                 arena.setBlockAndUpdate(new BlockPos(x, PISO_Y - 1, z), bedrock);
-                arena.setBlockAndUpdate(new BlockPos(x, PISO_Y + ALTURA + 1, z), bedrock);
-
-                // Piso principal desgastado
                 arena.setBlockAndUpdate(new BlockPos(x, PISO_Y, z), bloquePiso(x, z, rand));
+                arena.setBlockAndUpdate(new BlockPos(x, TECHO_Y, z), bloqueMuro(rand));
+                arena.setBlockAndUpdate(new BlockPos(x, TECHO_Y + 1, z), bedrock);
 
-                // Techo oscuro
-                arena.setBlockAndUpdate(new BlockPos(x, PISO_Y + ALTURA, z), bloqueMuro(rand));
+                for (int y = PISO_Y + 1; y < TECHO_Y; y++) {
+                    arena.setBlockAndUpdate(new BlockPos(x, y, z),
+                            exterior ? bedrock : muro ? bloqueMuro(rand) : aire);
+                }
+            }
+        }
 
-                // Interior y paredes
-                for (int dy = 1; dy < ALTURA; dy++) {
-                    BlockPos pos = new BlockPos(x, PISO_Y + dy, z);
-                    if (esExterior) {
-                        arena.setBlockAndUpdate(pos, bedrock);
-                    } else if (esMuro) {
-                        arena.setBlockAndUpdate(pos, bloqueMuro(rand));
-                    } else {
-                        arena.setBlockAndUpdate(pos, aire);
+        // Celdas laterales decorativas y cuatro pilares bajos de cobertura.
+        for (int lado : new int[]{-1, 1}) {
+            for (int z : new int[]{-6, 5}) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dy = 1; dy <= 3; dy++) {
+                        arena.setBlockAndUpdate(new BlockPos(lado * MURO_X, PISO_Y + dy, z + dz), barrotes);
                     }
                 }
-            }
-        }
-
-        // 2. FOSAS DE MAGMA EN EL SUELO (como en las esquinas de la imagen)
-        int[][] fosas = {{-14, 11}, {13, 11}, {-14, -15}, {13, -15}};
-        for (int[] f : fosas) {
-            for (int dx = 0; dx < 2; dx++) {
-                for (int dz = 0; dz < 2; dz++) {
-                    arena.setBlockAndUpdate(new BlockPos(f[0] + dx, PISO_Y, f[1] + dz), magma);
+                int xPilar = lado * 5;
+                for (int dy = 1; dy <= 3; dy++) {
+                    arena.setBlockAndUpdate(new BlockPos(xPilar, PISO_Y + dy, z), bloqueMuro(rand));
                 }
+                arena.setBlockAndUpdate(new BlockPos(xPilar, PISO_Y + 4, z), linterna);
             }
+
+            arena.setBlockAndUpdate(new BlockPos(lado * 4, TECHO_Y - 1, 0), cadena);
+            arena.setBlockAndUpdate(new BlockPos(lado * 4, TECHO_Y - 2, 0), colgante);
         }
 
-        // 3. CELDAS EMPOTRADAS EN LOS MUROS INFERIORES (y = 65..69)
-        for (int offset : new int[]{-12, -4, 4, 12}) {
-            // Muros Oeste y Este
-            crearCelda(arena, -RADIO, offset, true, barrotes, aire, rand);
-            crearCelda(arena, RADIO, offset, true, barrotes, aire, rand);
-            // Muros Norte y Sur
-            crearCelda(arena, offset, -RADIO, false, barrotes, aire, rand);
-            crearCelda(arena, offset, RADIO, false, barrotes, aire, rand);
-        }
-
-        // 4. PASARELA PERIMETRAL DEL SEGUNDO PISO (y = 72) + BARANDALES
-        int yPasarela = PISO_Y + 8;
-        for (int x = -RADIO + 1; x <= RADIO - 1; x++) {
-            for (int z = -RADIO + 1; z <= RADIO - 1; z++) {
-                int distBorde = Math.min(RADIO - Math.abs(x), RADIO - Math.abs(z));
-                if (distBorde <= 2) {
-                    arena.setBlockAndUpdate(new BlockPos(x, yPasarela, z), bloqueMuro(rand));
-                    if (distBorde == 2) {
-                        arena.setBlockAndUpdate(new BlockPos(x, yPasarela + 1, z), barrotes);
-                    }
-                }
-            }
-        }
-
-        // 5. PUENTE ELEVADO CRUZANDO EL FONDO (z = -11..-9, y = 72)
-        for (int x = -RADIO + 3; x <= RADIO - 3; x++) {
-            for (int z = -11; z <= -9; z++) {
-                arena.setBlockAndUpdate(new BlockPos(x, yPasarela, z), bloqueMuro(rand));
-            }
-            arena.setBlockAndUpdate(new BlockPos(x, yPasarela + 1, -11), barrotes);
-            arena.setBlockAndUpdate(new BlockPos(x, yPasarela + 1, -9), barrotes);
-        }
-
-        // 6. ESCALERAS LATERALES HACIA LA PASARELA (Oeste y Este)
-        BlockState escaleraNorte = Blocks.STONE_BRICK_STAIRS.defaultBlockState().setValue(StairsBlock.FACING, Direction.NORTH);
-        for (int paso = 0; paso < 8; paso++) {
-            int yEsc = PISO_Y + 1 + paso;
-            int zEsc = 6 - paso;
-            for (int x : new int[]{-RADIO + 2, RADIO - 2}) {
-                arena.setBlockAndUpdate(new BlockPos(x, yEsc, zEsc), escaleraNorte);
-                // Relleno debajo del escalón
-                for (int yRelleno = PISO_Y + 1; yRelleno < yEsc; yRelleno++) {
-                    arena.setBlockAndUpdate(new BlockPos(x, yRelleno, zEsc), bloqueMuro(rand));
-                }
-            }
-        }
-
-        // 7. PILARES DE COBERTURA Y LINTERNAS DE ALMAS
-        // Pilares delanteros (bajos con linterna de almas encima)
-        for (int xPilar : new int[]{-8, 8}) {
-            for (int dy = 1; dy <= 3; dy++) {
-                arena.setBlockAndUpdate(new BlockPos(xPilar, PISO_Y + dy, 7), bloqueMuro(rand));
-            }
-            arena.setBlockAndUpdate(new BlockPos(xPilar, PISO_Y + 4, 7), linternaSuelo);
-
-            // Barandal bajo de cobertura junto al pilar izquierdo
-            if (xPilar == -8) {
-                for (int dz = 1; dz <= 3; dz++) {
-                    arena.setBlockAndUpdate(new BlockPos(xPilar, PISO_Y + 1, 7 + dz), barrotes);
-                }
-            }
-        }
-
-        // Pilares traseros altos que sostienen el puente (y = 65..71)
-        for (int xPilar : new int[]{-8, 8}) {
-            for (int dy = 1; dy < 8; dy++) {
-                arena.setBlockAndUpdate(new BlockPos(xPilar, PISO_Y + dy, -10), bloqueMuro(rand));
-            }
-            // Linterna colgando del pilar hacia el centro
-            int dirCentro = xPilar < 0 ? 1 : -1;
-            arena.setBlockAndUpdate(new BlockPos(xPilar + dirCentro, PISO_Y + 6, -10), bloqueMuro(rand));
-            arena.setBlockAndUpdate(new BlockPos(xPilar + dirCentro, PISO_Y + 5, -10), linternaColgante);
-        }
-
-        // 8. CADENAS, LINTERNAS Y JAULAS COLGANTES DESDE EL TECHO
-        int[][] linternasTecho = {{-11, 8}, {11, 8}, {-5, 2}, {5, 2}, {-12, -5}, {12, -5}, {0, -15}};
-        for (int[] l : linternasTecho) {
-            int largoCadena = 3 + rand.nextInt(5);
-            for (int i = 1; i <= largoCadena; i++) {
-                arena.setBlockAndUpdate(new BlockPos(l[0], PISO_Y + ALTURA - i, l[1]), cadena);
-            }
-            arena.setBlockAndUpdate(new BlockPos(l[0], PISO_Y + ALTURA - largoCadena - 1, l[1]), linternaColgante);
-        }
-
-        // Jaulas suspendidas (tapa cincelada + barrotes + base cincelada)
-        int[][] jaulas = {{-6, 6}, {6, -3}, {-3, -7}};
-        for (int[] j : jaulas) {
-            int yTop = PISO_Y + ALTURA - 4;
-            for (int i = 1; i <= 3; i++) {
-                arena.setBlockAndUpdate(new BlockPos(j[0], PISO_Y + ALTURA - i, j[1]), cadena);
-            }
-            arena.setBlockAndUpdate(new BlockPos(j[0], yTop, j[1]), cincelada);
-            arena.setBlockAndUpdate(new BlockPos(j[0], yTop - 1, j[1]), barrotes);
-            arena.setBlockAndUpdate(new BlockPos(j[0], yTop - 2, j[1]), cincelada);
-        }
-
-        // Estalactita / masa de piedra colgante en el techo
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                int profundidad = (dx == 0 && dz == 0) ? 5 : ((dx == 0 || dz == 0) ? 3 : 1);
-                for (int dy = 1; dy <= profundidad; dy++) {
-                    arena.setBlockAndUpdate(new BlockPos(5 + dx, PISO_Y + ALTURA - dy, -6 + dz), bloqueMuro(rand));
-                }
-            }
-        }
-
-        // 9. ANTORCHAS DE REDSTONE EN LOS MUROS ALTOS, TELARAÑAS Y ENREDADERAS
-        BlockState antorchaOeste = Blocks.REDSTONE_WALL_TORCH.defaultBlockState().setValue(RedstoneWallTorchBlock.FACING, Direction.EAST);
-        BlockState antorchaEste = Blocks.REDSTONE_WALL_TORCH.defaultBlockState().setValue(RedstoneWallTorchBlock.FACING, Direction.WEST);
-        for (int zTorch : new int[]{-14, -4, 6, 14}) {
-            arena.setBlockAndUpdate(new BlockPos(-RADIO + 1, yPasarela + 4, zTorch), antorchaOeste);
-            arena.setBlockAndUpdate(new BlockPos(RADIO - 1, yPasarela + 4, zTorch), antorchaEste);
-        }
-
-        // Telarañas en esquinas
-        arena.setBlockAndUpdate(new BlockPos(-8, PISO_Y + 3, 6), telarana);
-        arena.setBlockAndUpdate(new BlockPos(8, PISO_Y + 6, -9), telarana);
-        arena.setBlockAndUpdate(new BlockPos(-RADIO + 3, yPasarela + 3, -RADIO + 3), telarana);
-        arena.setBlockAndUpdate(new BlockPos(RADIO - 3, yPasarela + 3, -RADIO + 3), telarana);
-
-        // Enredaderas colgando del puente y pasarelas
-        BlockState enredaderaNorte = Blocks.VINE.defaultBlockState().setValue(VineBlock.NORTH, true);
-        for (int xVine : new int[]{-6, -2, 3, 7}) {
-            for (int dy = 0; dy < 3; dy++) {
-                arena.setBlockAndUpdate(new BlockPos(xVine, yPasarela - dy, -8), enredaderaNorte);
-            }
-        }
-    }
-
-    private static void crearCelda(ServerWorld arena, int muroX, int muroZ, boolean ejeX,
-                                   BlockState barrotes, BlockState aire, Random rand) {
-        for (int ancho = -1; ancho <= 1; ancho++) {
-            for (int dy = 1; dy <= 4; dy++) {
-                int x = ejeX ? muroX : muroX + ancho;
-                int z = ejeX ? muroZ + ancho : muroZ;
-                arena.setBlockAndUpdate(new BlockPos(x, PISO_Y + dy, z), barrotes);
-
-                // Hueco interior de la celda 1 bloque atrás del barrote
-                int backX = ejeX ? (muroX > 0 ? muroX + 1 : muroX - 1) : x;
-                int backZ = ejeX ? z : (muroZ > 0 ? muroZ + 1 : muroZ - 1);
-                arena.setBlockAndUpdate(new BlockPos(backX, PISO_Y + dy, backZ), aire);
-            }
-        }
+        // Retira de esta dimension los hostiles y proyectiles que ya estaban cargados.
+        arena.getEntities().filter(DimensionArena::esHostilAjeno)
+                .collect(Collectors.toList()).forEach(Entity::remove);
     }
 
     private static BlockState bloquePiso(int x, int z, Random rand) {

@@ -1,117 +1,292 @@
-
 package com.example.examplemod.client.model;
-
+import com.example.examplemod.entity.CuervoEntity;
 import com.mojang.blaze3d.matrix.MatrixStack;
 import com.mojang.blaze3d.vertex.IVertexBuilder;
 import net.minecraft.client.renderer.entity.model.EntityModel;
 import net.minecraft.client.renderer.model.ModelRenderer;
-import net.minecraft.entity.Entity;
 import net.minecraft.util.math.MathHelper;
 
-public class cuervo<T extends Entity> extends EntityModel<T> {
-	private final ModelRenderer body;
-	private final ModelRenderer head;
-	private final ModelRenderer wing_left;
-	private final ModelRenderer wing_right;
-	private final ModelRenderer tail;
-	private final ModelRenderer leg_left;
-	private final ModelRenderer leg_right;
-
-	public cuervo() {
-		texWidth = 64;
-		texHeight = 64;
-
-		body = new ModelRenderer(this);
-		body.setPos(0.0F, 19.0F, 0.0F);
-		body.texOffs(0, 0).addBox(-3.0F, -5.0F, -4.0F, 6.0F, 5.0F, 9.0F, 0.0F, false);
-
-		head = new ModelRenderer(this);
-		head.setPos(0.0F, 14.0F, -4.0F);
-		head.texOffs(20, 14).addBox(-2.0F, -3.0F, -4.0F, 4.0F, 4.0F, 5.0F, 0.0F, false);
-		head.texOffs(16, 28).addBox(-1.0F, -2.0F, -8.0F, 2.0F, 2.0F, 4.0F, 0.0F, false);
-		head.texOffs(52, 28).addBox(-1.0F, 0.0F, -7.0F, 2.0F, 1.0F, 3.0F, 0.0F, false);
-
-		wing_left = new ModelRenderer(this);
-		wing_left.setPos(-3.0F, 15.0F, -2.0F);
-		wing_left.texOffs(30, 0).addBox(-1.0F, -1.0F, 0.0F, 1.0F, 5.0F, 9.0F, 0.0F, false);
-		wing_left.texOffs(28, 28).addBox(-1.0F, 1.0F, 9.0F, 1.0F, 3.0F, 3.0F, 0.0F, false);
-
-		wing_right = new ModelRenderer(this);
-		wing_right.setPos(3.0F, 15.0F, -2.0F);
-		wing_right.texOffs(0, 14).addBox(0.0F, -1.0F, 0.0F, 1.0F, 5.0F, 9.0F, 0.0F, false);
-		wing_right.texOffs(36, 28).addBox(0.0F, 1.0F, 9.0F, 1.0F, 3.0F, 3.0F, 0.0F, false);
-
-		tail = new ModelRenderer(this);
-		tail.setPos(0.0F, 17.0F, 5.0F);
-		tail.texOffs(38, 14).addBox(-2.0F, 0.0F, 0.0F, 4.0F, 1.0F, 6.0F, 0.0F, false);
-		tail.texOffs(0, 28).addBox(-1.0F, 1.0F, 1.0F, 2.0F, 1.0F, 6.0F, 0.0F, false);
-
-		leg_left = new ModelRenderer(this);
-		leg_left.setPos(-1.5F, 19.0F, -0.5F);
-		leg_left.texOffs(44, 28).addBox(-0.5F, 0.0F, -0.5F, 1.0F, 4.0F, 1.0F, 0.0F, false);
-		leg_left.texOffs(0, 35).addBox(-1.5F, 4.0F, -2.5F, 3.0F, 1.0F, 3.0F, 0.0F, false);
-
-		leg_right = new ModelRenderer(this);
-		leg_right.setPos(1.5F, 19.0F, -0.5F);
-		leg_right.texOffs(48, 28).addBox(-0.5F, 0.0F, -0.5F, 1.0F, 4.0F, 1.0F, 0.0F, false);
-		leg_right.texOffs(12, 35).addBox(-1.5F, 4.0F, -2.5F, 3.0F, 1.0F, 3.0F, 0.0F, false);
-	}
-
-	@Override
-	public void setupAnim(T entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
-		// ============================================================
-		// ANIMACION DEL CUERVO: ALETEO
-		// ============================================================
-		// Las alas estan plegadas en el modelo. Cuando el cuervo esta en el aire las
-		// abrimos (1.2F, en radianes) y las subimos y bajamos con una curva seno.
-		// ageInTicks es el tiempo que sigue corriendo, asi que el aleteo no se detiene.
-		// El movimiento diagonal hacia arriba o abajo lo hace la logica de la entidad
-		// (motionY / IA de vuelo); aqui solo se mueven las alas.
-		if (!entity.isOnGround()) {
-			// 0.9F = velocidad del aleteo, 0.6F = que tanto suben y bajan las alas
-			float flap = MathHelper.sin(ageInTicks * 0.9F) * 0.6F;
-			this.wing_left.zRot = 1.2F + flap;
-			this.wing_right.zRot = -(1.2F + flap);
-		} else {
-			// En el suelo: alas plegadas pegadas al cuerpo
-			this.wing_left.zRot = 0.0F;
-			this.wing_right.zRot = 0.0F;
-		}
-
-		// Nota: wing_left esta del lado negativo de x y wing_right del positivo, por
-		// eso llevan signos opuestos. Si las alas se cierran hacia el cuerpo en lugar
-		// de abrirse, invierte el signo de las dos.
-	}
-
-	@Override
-	public void renderToBuffer(MatrixStack matrixStack, IVertexBuilder buffer, int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
-		body.render(matrixStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-		head.render(matrixStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-		wing_left.render(matrixStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-		wing_right.render(matrixStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-		tail.render(matrixStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-		leg_left.render(matrixStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-		leg_right.render(matrixStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-	}
-
-	public void setRotationAngle(ModelRenderer modelRenderer, float x, float y, float z) {
-		modelRenderer.xRot = x;
-		modelRenderer.yRot = y;
-		modelRenderer.zRot = z;
-	}
+public final class cuervo extends EntityModel<CuervoEntity> {
+    private final ModelRenderer body, head, jaw, eyeR, eyeL, wingR, tipR, legR, wingL, tipL, legL, tail;
+    public cuervo() {
+        body = new ModelRenderer(256, 256, 0, 0);
+        body.setPos(0F,18F,0F);
+        body.texOffs(0,0).addBox(-3F,-3F,-4F,6F,6F,9F);
+        body.texOffs(31,0).addBox(-2F,-4F,-3F,4F,2F,7F);
+        head = new ModelRenderer(256, 256, 0, 0);
+        head.setPos(0F,-2F,-3F);
+        body.addChild(head);
+        head.texOffs(54,0).addBox(-2.5F,-4F,-4F,5F,5F,5F);
+        head.texOffs(75,0).addBox(-2F,-4.6F,-3F,4F,1F,4F);
+        head.texOffs(92,0).addBox(-2F,-2.4F,-7F,4F,2F,4F);
+        head.texOffs(109,0).addBox(-1.5F,-2F,-9F,3F,1F,3F);
+        head.texOffs(122,0).addBox(-0.5F,-1.8F,-10F,1F,1F,2F);
+        jaw = new ModelRenderer(256, 256, 0, 0);
+        jaw.setPos(0F,-0.65F,-3.5F);
+        head.addChild(jaw);
+        jaw.texOffs(129,0).addBox(-1.5F,-0.4F,-4F,3F,1F,4F);
+        eyeR = new ModelRenderer(256, 256, 0, 0);
+        eyeR.setPos(-2.52F,-2.35F,-2.4F);
+        head.addChild(eyeR);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.000F,-0.570F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.342F,-0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.228F,-0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.114F,-0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.000F,-0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.114F,-0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.228F,-0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.342F,-0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.456F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.342F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.228F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.114F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.000F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.114F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.228F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.342F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.456F,-0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.456F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.342F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(18,250).addBox(-0.036F,-0.228F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.114F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.000F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.114F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.228F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.342F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.456F,-0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.456F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.342F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.228F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.114F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.000F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.114F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.228F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.342F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.456F,-0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.570F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.456F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.342F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.228F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.114F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.000F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.114F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.228F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.342F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.456F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.570F,0.000F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.456F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.342F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.228F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.114F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.000F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.114F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.228F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.342F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.456F,0.114F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.456F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.342F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.228F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.114F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.000F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.114F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.228F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.342F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.456F,0.228F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.456F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.342F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.228F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.114F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.000F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.114F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.228F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.342F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.456F,0.342F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.342F,0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,-0.228F,0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,-0.114F,0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(6,250).addBox(-0.036F,0.000F,0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.114F,0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.228F,0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.342F,0.456F,0.072F,0.116F,0.116F);
+        eyeR.texOffs(0,250).addBox(-0.036F,0.000F,0.570F,0.072F,0.116F,0.116F);
+        head.texOffs(144,0).addBox(-2.1F,-0.4F,-2F,1F,2F,2F);
+        head.texOffs(151,0).addBox(-2.1F,-0.4F,-1F,1F,3F,2F);
+        head.texOffs(158,0).addBox(-2.1F,-0.4F,0F,1F,2F,2F);
+        eyeL = new ModelRenderer(256, 256, 0, 0);
+        eyeL.setPos(2.52F,-2.35F,-2.4F);
+        head.addChild(eyeL);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.000F,-0.570F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.342F,-0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.228F,-0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.114F,-0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.000F,-0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.114F,-0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.228F,-0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.342F,-0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.456F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.342F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.228F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.114F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.000F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.114F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.228F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.342F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.456F,-0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.456F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.342F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(18,250).addBox(-0.036F,-0.228F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.114F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.000F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.114F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.228F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.342F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.456F,-0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.456F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.342F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.228F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.114F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.000F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.114F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.228F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.342F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.456F,-0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.570F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.456F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.342F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.228F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.114F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.000F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.114F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.228F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.342F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.456F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.570F,0.000F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.456F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.342F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.228F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.114F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.000F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.114F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.228F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.342F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.456F,0.114F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.456F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.342F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.228F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.114F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.000F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.114F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.228F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.342F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.456F,0.228F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.456F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.342F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.228F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.114F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.000F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.114F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.228F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.342F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.456F,0.342F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.342F,0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,-0.228F,0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,-0.114F,0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.000F,0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(12,250).addBox(-0.036F,0.114F,0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.228F,0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.342F,0.456F,0.072F,0.116F,0.116F);
+        eyeL.texOffs(0,250).addBox(-0.036F,0.000F,0.570F,0.072F,0.116F,0.116F);
+        head.texOffs(165,0).addBox(1.1F,-0.4F,-2F,1F,2F,2F);
+        head.texOffs(172,0).addBox(1.1F,-0.4F,-1F,1F,3F,2F);
+        head.texOffs(179,0).addBox(1.1F,-0.4F,0F,1F,2F,2F);
+        wingR = new ModelRenderer(256, 256, 0, 0);
+        wingR.setPos(-2.65F,-2F,-2F);
+        body.addChild(wingR);
+        wingR.texOffs(186,0).addBox(-5F,0F,-1F,5F,1F,6F);
+        wingR.texOffs(209,0).addBox(-1F,-0.18F,1.0F,1F,1F,5F);
+        wingR.texOffs(222,0).addBox(-2F,-0.10999999999999999F,1.55F,1F,1F,5F);
+        wingR.texOffs(235,0).addBox(-3F,-0.03999999999999998F,2.1F,1F,1F,4F);
+        wingR.texOffs(246,0).addBox(-4F,0.030000000000000027F,2.6500000000000004F,1F,1F,4F);
+        tipR = new ModelRenderer(256, 256, 0, 0);
+        tipR.setPos(-4.6F,0.2F,1F);
+        wingR.addChild(tipR);
+        tipR.texOffs(0,16).addBox(-5.0F,0.0F,0F,5F,1F,2F);
+        tipR.texOffs(15,16).addBox(-5.48F,0.12F,1F,5F,1F,2F);
+        tipR.texOffs(30,16).addBox(-4.96F,0.24F,2F,4F,1F,2F);
+        tipR.texOffs(43,16).addBox(-5.4399999999999995F,0.36F,3F,4F,1F,2F);
+        tipR.texOffs(56,16).addBox(-4.92F,0.48F,4F,3F,1F,2F);
+        legR = new ModelRenderer(256, 256, 0, 0);
+        legR.setPos(-1.55F,2F,1F);
+        body.addChild(legR);
+        legR.texOffs(67,16).addBox(-0.5F,0F,-0.5F,1F,4F,1F);
+        legR.texOffs(72,16).addBox(-0.8999999999999999F,3.6F,-1.7999999999999998F,1F,1F,2F);
+        legR.texOffs(79,16).addBox(-0.3F,3.6F,-2.3F,1F,1F,2F);
+        legR.texOffs(86,16).addBox(0.3F,3.6F,-1.7999999999999998F,1F,1F,2F);
+        legR.texOffs(93,16).addBox(-0.5F,3.6F,0F,1F,1F,2F);
+        wingL = new ModelRenderer(256, 256, 0, 0);
+        wingL.setPos(2.65F,-2F,-2F);
+        body.addChild(wingL);
+        wingL.texOffs(100,16).addBox(0F,0F,-1F,5F,1F,6F);
+        wingL.texOffs(123,16).addBox(0F,-0.18F,1.0F,1F,1F,5F);
+        wingL.texOffs(136,16).addBox(1F,-0.10999999999999999F,1.55F,1F,1F,5F);
+        wingL.texOffs(149,16).addBox(2F,-0.03999999999999998F,2.1F,1F,1F,4F);
+        wingL.texOffs(160,16).addBox(3F,0.030000000000000027F,2.6500000000000004F,1F,1F,4F);
+        tipL = new ModelRenderer(256, 256, 0, 0);
+        tipL.setPos(4.6F,0.2F,1F);
+        wingL.addChild(tipL);
+        tipL.texOffs(171,16).addBox(0.0F,0.0F,0F,5F,1F,2F);
+        tipL.texOffs(186,16).addBox(0.48F,0.12F,1F,5F,1F,2F);
+        tipL.texOffs(201,16).addBox(0.96F,0.24F,2F,4F,1F,2F);
+        tipL.texOffs(214,16).addBox(1.44F,0.36F,3F,4F,1F,2F);
+        tipL.texOffs(227,16).addBox(1.92F,0.48F,4F,3F,1F,2F);
+        legL = new ModelRenderer(256, 256, 0, 0);
+        legL.setPos(1.55F,2F,1F);
+        body.addChild(legL);
+        legL.texOffs(238,16).addBox(-0.5F,0F,-0.5F,1F,4F,1F);
+        legL.texOffs(243,16).addBox(-0.8999999999999999F,3.6F,-1.7999999999999998F,1F,1F,2F);
+        legL.texOffs(250,16).addBox(-0.3F,3.6F,-2.3F,1F,1F,2F);
+        legL.texOffs(0,24).addBox(0.3F,3.6F,-1.7999999999999998F,1F,1F,2F);
+        legL.texOffs(7,24).addBox(-0.5F,3.6F,0F,1F,1F,2F);
+        tail = new ModelRenderer(256, 256, 0, 0);
+        tail.setPos(0F,0F,4F);
+        body.addChild(tail);
+        tail.texOffs(14,24).addBox(-2.5F,0.32F,0F,1F,1F,5F);
+        tail.texOffs(27,24).addBox(-1.5F,0.16F,0F,1F,1F,6F);
+        tail.texOffs(42,24).addBox(-0.5F,0.0F,0F,1F,1F,7F);
+        tail.texOffs(59,24).addBox(0.5F,0.16F,0F,1F,1F,6F);
+        tail.texOffs(74,24).addBox(1.5F,0.32F,0F,1F,1F,5F);
+    }
+    @Override
+    public void setupAnim(CuervoEntity e,float step,float speed,float age,float yaw,float pitch) {
+        float t=age+e.getId()*2.37F;
+        float flight=e.flightPose(age-e.tickCount);
+        float fase = t * 0.62F;
+        float flap = MathHelper.sin(fase) + 0.16F * MathHelper.sin(fase * 2.0F);
+        float walk=MathHelper.clamp(speed*3F,0F,1F)*(1F-flight);
+        float stride=MathHelper.sin(step*.85F)*walk;
+        float death=MathHelper.clamp(e.deathTime/8F,0F,1F);
+        float peck=MathHelper.sin((float)Math.PI*attackTime);
+        body.y=17.4F+.12F*MathHelper.sin(t*.13F)-.35F*Math.abs(stride)+.32F*flight*flap;
+        body.xRot=-.14F+.13F*flight+.18F*peck;
+        head.yRot=MathHelper.clamp(yaw*.01745F,-1F,1F);
+        head.xRot=MathHelper.clamp(pitch*.01745F,-.7F,.7F)+.14F+.09F*stride+.55F*peck;
+        head.zRot=.16F*MathHelper.sin(t*.09F)*Math.max(0F,MathHelper.cos(t*.047F))*(1F-flight);
+        jaw.xRot=-.42F*peck-.15F*flight*Math.max(0F,flap);
+        wingL.yRot=-1.37F*(1F-flight);
+        wingR.yRot=-wingL.yRot;
+        wingL.zRot=.96F*(1F-flight)+flight*(flap*(e.isNoGravity() ? 1.04F : .90F)-.20F)+death*.46F;
+        wingR.zRot=-wingL.zRot+death*.68F;
+        tipL.yRot=-.36F*(1F-flight);
+        tipR.yRot=-tipL.yRot;
+        tipL.zRot=flight*.52F*MathHelper.sin(fase-.82F);
+        tipR.zRot=-tipL.zRot;
+        legL.xRot=stride*.70F+flight*.99F;
+        legR.xRot=-stride*.70F+flight*.99F;
+        tail.xRot=.14F+.10F*stride+.15F*flight*MathHelper.sin(fase-.55F);
+        tail.zRot=.07F*MathHelper.sin(t*.12F)+death*.35F;
+    }
+    @Override
+    public void renderToBuffer(MatrixStack stack,IVertexBuilder buf,int light,int overlay,float r,float g,float b,float a) {
+        body.render(stack,buf,light,overlay,r,g,b,a);
+    }
 }
-
-/*
- * SI TU PROYECTO USA MAPPINGS MCP EN LUGAR DE LOS OFICIALES
- * (se ve en build.gradle: la linea "mappings channel:" dice 'snapshot' o 'stable'),
- * cambia estos nombres en TODO el archivo:
- *
- *   texWidth / texHeight          ->  textureWidth / textureHeight
- *   texOffs(u, v)                 ->  setTextureOffset(u, v)
- *   setPos(x, y, z)               ->  setRotationPoint(x, y, z)
- *   xRot / yRot / zRot            ->  rotateAngleX / rotateAngleY / rotateAngleZ
- *   (pieza).x / .y / .z           ->  (pieza).rotationPointX / rotationPointY / rotationPointZ
- *   setupAnim(...)                ->  setRotationAngles(...)
- *   renderToBuffer(...)           ->  render(...)   (el del modelo, no el de cada pieza)
- *   attackTime                    ->  swingProgress
- */

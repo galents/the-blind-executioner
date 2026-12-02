@@ -29,6 +29,7 @@ public class PecadoEvents {
 
         if (puntos > 0) {
             Pecados.sumarCodicia(player, puntos);
+            ClienteIA.reflejarAccion(player, "Mineria: +" + puntos + " en codicia");
             Testigos.reportar(player, "codicia", puntos);
         }
     }
@@ -56,6 +57,7 @@ public class PecadoEvents {
 
         if (puntos > 0) {
             Pecados.sumarSangre(player, puntos);
+            ClienteIA.reflejarAccion(player, "Baja: +" + puntos + " en sangre");
             Testigos.reportar(player, "sangre", puntos);
         }
     }

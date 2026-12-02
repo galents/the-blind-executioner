@@ -27,3 +27,5 @@ forge*changelog.txt
 __pycache__/
 ia/.venv
 ia/.idea
+ia/telemetria.sqlite3*
+ia/versiones_ia/

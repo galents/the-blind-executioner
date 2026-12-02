@@ -12,7 +12,7 @@ public class ComandoVerdugo {
     @SubscribeEvent
     public static void registrar(RegisterCommandsEvent event) {
         event.getDispatcher().register(
-            Commands.literal("verdugo")
+            Commands.literal("executioner")
                 .executes(ctx -> {
                     ServerPlayerEntity p = ctx.getSource().getPlayerOrException();
                     Verdugo.invocar(p);

@@ -1,8 +1,6 @@
 package com.example.examplemod.network;
 
-import java.util.List;
-
-import com.example.examplemod.entity.CuervoEntity;
+import com.example.examplemod.Testigos;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.PlayerEntity;
@@ -15,6 +13,13 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = "blindexecutioner", value = Dist.CLIENT)
 public class DatosHudCliente {
 
+    private static final int DURACION_AVISO = 80;
+    private static String tituloAviso = "";
+    private static String detalleAviso = "";
+    private static String instruccionAviso = "";
+    private static int ticksAviso;
+    private static String[] avisoPendiente;
+
     private static int sangre = 0;
     private static int codicia = 0;
     private static int cobardia = 0;
@@ -22,23 +27,50 @@ public class DatosHudCliente {
     private static boolean enArena = false;
     private static int ticksRestantes = 0;
     private static int nivelRuido = 0;
+    private static float riesgoIA = -1.0F;
     private static float distanciaVerdugo = -1.0F;
 
     // Temporizadores visuales (en ticks) para los indicadores de pecados
     private static final int DURACION_ICONO = 70; // 3.5 segundos
-    private static final int TICKS_ESCAPE = 100;  // 5 segundos
     private static int timerSangre = 0;
     private static int timerCodicia = 0;
     private static int timerCobardia = 0;
 
     // Estado del testigo delatando (5 segundos = 100 ticks)
-    private static boolean testigoActivo = false;
     private static int ticksTestigoRestantes = 0;
 
     // false hasta recibir el primer paquete del mundo actual
     private static boolean sincronizado = false;
 
+    public static void mostrarAviso(String titulo, String detalle, String instruccion) {
+        // Si una sentencia llega justo despu?s de un aviso, deja que ambos se lean.
+        if (ticksAviso > 0) {
+            avisoPendiente = new String[] {titulo, detalle, instruccion};
+            return;
+        }
+        tituloAviso = titulo;
+        detalleAviso = detalle;
+        instruccionAviso = instruccion;
+        ticksAviso = DURACION_AVISO;
+    }
+
+    public static String getTituloAviso() { return tituloAviso; }
+    public static String getDetalleAviso() { return detalleAviso; }
+
+    public static String getInstruccionAviso() { return instruccionAviso; }
+
+    public static float getOpacidadAviso(float parcial) {
+        float restantes = ticksAviso - parcial;
+        return MathHelper.clamp(Math.min((DURACION_AVISO - restantes) / 6.0F,
+                restantes / 14.0F), 0.0F, 1.0F);
+    }
+
     private static void reiniciarEstado() {
+        tituloAviso = "";
+        detalleAviso = "";
+        ticksAviso = 0;
+        instruccionAviso = "";
+        avisoPendiente = null;
         sangre = 0;
         codicia = 0;
         cobardia = 0;
@@ -47,16 +79,16 @@ public class DatosHudCliente {
         ticksRestantes = 0;
         nivelRuido = 0;
         distanciaVerdugo = -1.0F;
+        riesgoIA = -1.0F;
         timerSangre = 0;
         timerCodicia = 0;
         timerCobardia = 0;
-        testigoActivo = false;
         ticksTestigoRestantes = 0;
         sincronizado = false;
     }
 
     public static void actualizar(int nuevoSangre, int nuevoCodicia, int nuevoCobardia, int nuevoReincidencias,
-                                  boolean arena, int ticks, int ruido, float distVerdugo) {
+                                  boolean arena, int ticks, int ruido, float distVerdugo, float riesgo, int ticksTestigo) {
         // El primer paquete del mundo fija el estado inicial sin mostrar iconos
         if (sincronizado) {
             if (nuevoSangre > sangre) timerSangre = DURACION_ICONO;
@@ -73,6 +105,8 @@ public class DatosHudCliente {
         ticksRestantes = ticks;
         nivelRuido = ruido;
         distanciaVerdugo = distVerdugo;
+        riesgoIA = riesgo;
+        ticksTestigoRestantes = ticksTestigo;
     }
 
     @SubscribeEvent
@@ -86,32 +120,21 @@ public class DatosHudCliente {
             return;
         }
 
+        if (!mc.isPaused() && ticksAviso > 0) {
+            // Acelera un aviso sustituido sin saltarse el fundido.
+            ticksAviso -= avisoPendiente != null && ticksAviso > 15 ? 3 : 1;
+            if (ticksAviso <= 0 && avisoPendiente != null) {
+                String[] aviso = avisoPendiente;
+                avisoPendiente = null;
+                mostrarAviso(aviso[0], aviso[1], aviso[2]);
+            }
+        }
+
         if (timerSangre > 0) timerSangre--;
         if (timerCodicia > 0) timerCodicia--;
         if (timerCobardia > 0) timerCobardia--;
 
-        // Detecta si hay un cuervo testigo activo (brillando) cerca del jugador
-        List<CuervoEntity> cuervos = mc.level.getEntitiesOfClass(
-                CuervoEntity.class, p.getBoundingBox().inflate(28.0D));
-        boolean hayDelator = false;
-        for (CuervoEntity c : cuervos) {
-            if (c.isAlive() && c.isGlowing()) {
-                hayDelator = true;
-                break;
-            }
-        }
-
-        if (hayDelator) {
-            if (!testigoActivo) {
-                testigoActivo = true;
-                ticksTestigoRestantes = TICKS_ESCAPE;
-            } else if (ticksTestigoRestantes > 0) {
-                ticksTestigoRestantes--;
-            }
-        } else {
-            testigoActivo = false;
-            ticksTestigoRestantes = 0;
-        }
+        if (!mc.isPaused() && ticksTestigoRestantes > 0) ticksTestigoRestantes--;
     }
 
     private static float calcularAlpha(int timer) {
@@ -129,9 +152,9 @@ public class DatosHudCliente {
     public static float getAlphaCodicia() { return calcularAlpha(timerCodicia); }
     public static float getAlphaCobardia() { return calcularAlpha(timerCobardia); }
 
-    public static boolean isTestigoActivo() { return testigoActivo; }
+    public static boolean isTestigoActivo() { return ticksTestigoRestantes > 0; }
     public static float getProgresoTestigo() {
-        return MathHelper.clamp((float) ticksTestigoRestantes / (float) TICKS_ESCAPE, 0.0F, 1.0F);
+        return MathHelper.clamp((float) ticksTestigoRestantes / (float) Testigos.TICKS_ESCAPE, 0.0F, 1.0F);
     }
 
     public static int getSangre() { return sangre; }
@@ -141,6 +164,7 @@ public class DatosHudCliente {
     public static int getNivelRuido() { return nivelRuido; }
     public static boolean isEnArena() { return enArena; }
     public static int getTicksRestantes() { return ticksRestantes; }
-    public static int getSegundosRestantes() { return ticksRestantes / 20; }
+    public static int getSegundosRestantes() { return (ticksRestantes + 19) / 20; }
+    public static float getRiesgoIA() { return riesgoIA; }
     public static float getDistanciaVerdugo() { return distanciaVerdugo; }
 }

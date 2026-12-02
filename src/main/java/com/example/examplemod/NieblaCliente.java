@@ -1,7 +1,10 @@
 package com.example.examplemod;
 
+import com.example.examplemod.network.DatosHudCliente;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityViewRenderEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -22,7 +25,9 @@ public class NieblaCliente {
     @SubscribeEvent
     public static void alCalcularDensidadNiebla(EntityViewRenderEvent.FogDensity event) {
         if (enArena()) {
-            event.setDensity(DENSIDAD_NIEBLA);
+            float distancia = DatosHudCliente.getDistanciaVerdugo();
+            float cercania = distancia < 0.0F ? 0.0F : MathHelper.clamp(1.0F - distancia / 12.0F, 0.0F, 1.0F);
+            event.setDensity(DENSIDAD_NIEBLA + cercania * 0.035F);
             event.setCanceled(true);
         }
     }

@@ -10,6 +10,11 @@ public class ArbolDecision {
         return 3;
     }
 
+    public static int nivelAmenaza(int sangre, int codicia, int cobardia, int reincidencias) {
+        int base = nivel(Math.max(sangre, Math.max(codicia, cobardia)));
+        return base > 0 && reincidencias >= 2 ? Math.min(3, base + 1) : base;
+    }
+
     public static String elegirSentencia(int sangre, int codicia, int cobardia, boolean obstruccion) {
         // Rama 1: crimen grave (mataste al testigo frente a otro cuervo)
         if (obstruccion) {

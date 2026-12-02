@@ -12,7 +12,7 @@ public class ComandoCuervo {
     @SubscribeEvent
     public static void registrar(RegisterCommandsEvent event) {
         event.getDispatcher().register(
-            Commands.literal("cuervo")
+            Commands.literal("raven")
                 .executes(ctx -> {
                     ServerPlayerEntity p = ctx.getSource().getPlayerOrException();
                     Testigos.invocar(p);

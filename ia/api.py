@@ -1,14 +1,46 @@
 from datetime import datetime
+from pathlib import Path
+from collections import deque
+import json
+from threading import Lock
+from uuid import uuid4
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
+from telemetria import Ventana, router as router_telemetria
+from entrenar_comportamiento import COLUMNAS, COLUMNAS_PERFIL, entrenar, medir, particiones
+from simular import simular
 
 app = FastAPI(title="API El Verdugo Ciego", version="2.0")
+app.include_router(router_telemetria)
 
-modelo = joblib.load("modelo_verdugo.joblib")
+DIRECTORIO = Path(__file__).resolve().parent
+modelo = joblib.load(DIRECTORIO / "modelo_verdugo.joblib")
+RUTA_COMPORTAMIENTO = DIRECTORIO / "modelo_comportamiento.joblib"
+RUTA_METRICAS = DIRECTORIO / "metrics.json"
+VERSIONES = DIRECTORIO / "versiones_ia"
+ACTIVA = VERSIONES / "activa.json"
+reentrenamiento = Lock()
+
+
+def cargar_version_activa():
+    if ACTIVA.exists():
+        datos = json.loads(ACTIVA.read_text(encoding="utf-8"))
+        return joblib.load(VERSIONES / (datos["version"] + ".joblib"))
+    if RUTA_COMPORTAMIENTO.exists():
+        return {
+            "paquete": joblib.load(RUTA_COMPORTAMIENTO),
+            "metricas": json.loads(RUTA_METRICAS.read_text(encoding="utf-8")) if RUTA_METRICAS.exists() else {},
+        }
+    return {"paquete": None, "metricas": {}}
+
+
+estado_comportamiento = cargar_version_activa()
+predicciones = deque(maxlen=60)
+decisiones = deque(maxlen=60)
 
 COLUMNAS_ENTRADA = [
     "sangre",
@@ -35,13 +67,14 @@ SENTENCIAS = {
 }
 
 ultimo_estado = {
-    "entradas": [0, 3, 0, 1, 0, 0, 0],
-    "clase_id": 5,
-    "sentencia": "JUICIO_DE_CODICIA",
-    "confianza": 1.0,
-    "probabilidades": [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-    "timestamp": datetime.now().strftime("%H:%M:%S"),
-    "pulso_id": 1,
+    "entradas": [0] * 7,
+    "clase_id": -1,
+    "sentencia": "Esperando consulta",
+    "confianza": 0.0,
+    "probabilidades": [0.0] * 11,
+    "timestamp": "—",
+    "pulso_id": 0,
+    "origen": "Esperando acción",
 }
 
 historial = []
@@ -55,6 +88,7 @@ class EstadoJugador(BaseModel):
     en_cueva: int
     reincidencias: int
     obstruccion: int
+    origen: str = "Juicio"
 
 
 @app.post("/juzgar")
@@ -74,13 +108,15 @@ def juzgar(datos: EstadoJugador):
     ultimo_estado["confianza"] = confianza
     ultimo_estado["probabilidades"] = [round(float(p), 4) for p in probabilidades]
     ultimo_estado["timestamp"] = hora
+    ultimo_estado["origen"] = datos.origen
     ultimo_estado["pulso_id"] += 1
 
     historial.insert(0, {
         "hora": hora,
         "sentencia": SENTENCIAS[clase],
         "confianza": round(confianza * 100, 1),
-        "resumen": f"S:{datos.sangre} C:{datos.codicia} Cb:{datos.cobardia} | N:{datos.es_noche} Cv:{datos.en_cueva} R:{datos.reincidencias} Ob:{datos.obstruccion}"
+        "resumen": f"S:{datos.sangre} C:{datos.codicia} Cb:{datos.cobardia} | N:{datos.es_noche} Cv:{datos.en_cueva} R:{datos.reincidencias} Ob:{datos.obstruccion}",
+        "origen": datos.origen,
     })
     del historial[6:]
 
@@ -88,7 +124,75 @@ def juzgar(datos: EstadoJugador):
         "clase_id": clase,
         "sentencia": SENTENCIAS[clase],
         "confianza": confianza,
+        "probabilidades": probabilidades.tolist(),
     }
+
+
+class ContextoArena(Ventana):
+    acumulado: dict[str, float]
+
+
+@app.post("/predecir")
+def predecir(datos: ContextoArena):
+    paquete = estado_comportamiento["paquete"]
+    if paquete is None:
+        raise HTTPException(503, "Falta entrenar el modelo de comportamiento")
+    x = pd.DataFrame([datos.model_dump()])[COLUMNAS]
+    perfil = pd.DataFrame([datos.acumulado])[COLUMNAS_PERFIL]
+    p = float(paquete["modelo"].predict_proba(x)[0, 1])
+    grupo = int(paquete["perfil"].predict(perfil)[0])
+    salida = {"jugador": datos.jugador, "ronda": datos.ronda,
+              "p_supervivencia": p, "perfil": str(paquete["nombres"][grupo])}
+    predicciones.appendleft(salida)
+    return salida
+
+
+class DecisionRegistrada(BaseModel):
+    mensaje: str
+
+
+@app.post("/decision")
+def registrar_decision(datos: DecisionRegistrada):
+    decisiones.appendleft({"hora": datetime.now().isoformat(timespec="seconds"), "mensaje": datos.mensaje})
+    return {"guardado": True}
+
+
+@app.post("/reentrenar")
+def reentrenar():
+    global estado_comportamiento
+    if not reentrenamiento.acquire(blocking=False):
+        raise HTTPException(409, "Ya hay un reentrenamiento en curso")
+    try:
+        candidato, metricas = entrenar()
+        actual = estado_comportamiento["paquete"]
+        _, _, test = particiones(simular())
+        previo = None if actual is None else medir(
+            test.sobrevivio, actual["modelo"].predict(test[COLUMNAS]), [False, True])["f1_macro"]
+        nuevo = metricas["supervivencia"]["mlp"]["f1_macro"]
+        perfil_previo = estado_comportamiento["metricas"].get("perfil", {}).get("kmeans", {}).get("f1_macro")
+        perfil_nuevo = metricas["perfil"]["kmeans"]["f1_macro"]
+        aceptar = (previo is None or nuevo >= previo) and (perfil_previo is None or perfil_nuevo >= perfil_previo)
+        version = uuid4().hex
+        registro = {
+            "fecha": datetime.now().isoformat(timespec="seconds"), "version": version,
+            "aceptado": aceptar, "origen_test": "simulado", "antes": previo, "despues": nuevo,
+            "perfil_antes": perfil_previo, "perfil_despues": perfil_nuevo,
+        }
+        VERSIONES.mkdir(exist_ok=True)
+        (VERSIONES / (version + ".json")).write_text(json.dumps(registro, indent=2), encoding="utf-8")
+        if aceptar:
+            antiguas = estado_comportamiento["metricas"]
+            if "sentencias_imitacion_regla" in antiguas:
+                metricas["sentencias_imitacion_regla"] = antiguas["sentencias_imitacion_regla"]
+            estado_nuevo = {"paquete": candidato, "metricas": metricas}
+            joblib.dump(estado_nuevo, VERSIONES / (version + ".joblib"))
+            temporal = VERSIONES / "activa.tmp"
+            temporal.write_text(json.dumps({"version": version}), encoding="utf-8")
+            temporal.replace(ACTIVA)
+            estado_comportamiento = estado_nuevo
+        return registro
+    finally:
+        reentrenamiento.release()
 
 
 @app.get("/red-data")
@@ -96,7 +200,7 @@ def red_data():
     scaler = modelo.named_steps["standardscaler"]
     mlp = modelo.named_steps["mlpclassifier"]
 
-    x = np.array([ultimo_estado["entradas"]], dtype=float)
+    x = pd.DataFrame([ultimo_estado["entradas"]], columns=COLUMNAS_ENTRADA)
     a0 = scaler.transform(x)[0]
 
     z1 = a0 @ mlp.coefs_[0] + mlp.intercepts_[0]
@@ -121,6 +225,21 @@ def red_data():
         "ultimo": ultimo_estado,
         "historial": historial,
     }
+
+
+@app.get("/metricas")
+def metricas_panel():
+    return estado_comportamiento["metricas"]
+
+
+@app.get("/actividad")
+def actividad():
+    return {"predicciones": list(predicciones.copy()), "decisiones": list(decisiones.copy())}
+
+
+@app.get("/panel.js", include_in_schema=False)
+def panel_js():
+    return FileResponse(DIRECTORIO / "panel.js", media_type="text/javascript")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -209,6 +328,15 @@ def vista_red():
   .prob-bar-fill.active { background: var(--danger); }
   .prob-val { width: 38px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
   .log-item { font-size: 11px; padding: 6px 0; border-bottom: 1px solid rgba(148,163,184,0.08); }
+  dialog { width: min(860px, 94vw); max-height: 88vh; background: var(--bg); color: var(--text);
+           border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+  dialog::backdrop { background: rgba(0,0,0,.65); }
+  dialog h2 { margin-top: 0; }
+  dialog table { width: 100%; border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
+  dialog th, dialog td { padding: 5px 7px; border-bottom: 1px solid var(--border); }
+  dialog th:first-child, dialog td:first-child { text-align: left; }
+  dialog summary { cursor: pointer; color: var(--accent); margin-top: 10px; }
+  dialog .matrix { overflow-x: auto; }
   .log-item:last-child { border-bottom: none; }
 </style>
 </head>
@@ -217,10 +345,21 @@ def vista_red():
   <div class="title-wrap">
     <h1>Red Neuronal Multicapa (MLP) — El Verdugo Ciego</h1>
     <span class="pill">Arquitectura: 7 &rarr; 64 &rarr; 32 &rarr; 11</span>
-    <span class="pill">Precisión Test: 99.2%</span>
+    <span class="pill" id="precision-test">Exactitud de sentencias: —</span>
   </div>
-  <span class="pill live"><span class="dot"></span> Escuchando Minecraft :8000</span>
+  <button id="abrir-panel">Métricas y actividad</button>
 </header>
+<dialog id="panel-ia">
+  <form method="dialog" style="float:right"><button>Cerrar</button></form>
+  <h2>Modelos del Verdugo</h2>
+  <button id="reentrenar" type="button">Reentrenar comportamiento</button>
+  <p id="resultado-entrenamiento" role="status"></p>
+  <h3>Predicción de arena</h3>
+  <p id="prediccion-viva">Esperando una ventana de Minecraft</p>
+  <h3>Decisiones del servidor</h3>
+  <ul id="decisiones-ia"></ul>
+  <section id="metricas-ia"></section>
+</dialog>
 
 <div class="workspace">
   <div class="canvas-area">
@@ -236,7 +375,8 @@ def vista_red():
 
   <div class="sidebar">
     <div class="card">
-      <div class="card-title"><span>Sentencia Activa</span><span id="lbl-hora">--:--:--</span></div>
+      <div class="card-title"><span>Estimación de la red</span><span id="lbl-hora">--:--:--</span></div>
+      <div id="lbl-origen"></div>
       <div class="verdict" id="lbl-sentencia">—</div>
       <div class="sub-verdict" id="lbl-confianza">Confianza Softmax: —</div>
     </div>
@@ -340,6 +480,7 @@ async function cargarDatos(actualizarSliders = true) {
   }
 
   document.getElementById('lbl-sentencia').textContent = red.ultimo.sentencia;
+  document.getElementById('lbl-origen').textContent = red.ultimo.origen;
   document.getElementById('lbl-confianza').textContent = `Confianza Softmax: ${(red.ultimo.confianza * 100).toFixed(1)}%`;
   document.getElementById('lbl-hora').textContent = red.ultimo.timestamp;
 
@@ -365,6 +506,11 @@ async function cargarDatos(actualizarSliders = true) {
         </div>
         <div style="color:var(--muted);margin-top:2px;">${h.resumen}</div>
       </div>`).join('');
+    Array.from(histDiv.children).forEach((fila, i) => {
+      const origen = document.createElement('div');
+      origen.textContent = red.historial[i].origen;
+      fila.prepend(origen);
+    });
   }
 }
 
@@ -409,7 +555,7 @@ function dibujar() {
   ctx.clearRect(0, 0, W, H);
 
   const capasVisibles = [7, 24, 16, 11];
-  const etiquetasCapa = ['Entrada (7)', 'Oculta 1 (64 · ReLU)', 'Oculta 2 (32 · ReLU)', 'Salida (11 · Softmax)'];
+  const etiquetasCapa = ['Entrada (7)', 'Oculta 1 (muestra 24/64)', 'Oculta 2 (muestra 16/32)', 'Salida (11 · Softmax)'];
   const xPos = [150, W * 0.38, W * 0.61, W - 215];
 
   nodosCache = capasVisibles.map((count, cIdx) => {
@@ -531,5 +677,6 @@ cargarDatos();
 animar();
 setInterval(() => cargarDatos(true), 1500);
 </script>
+<script src="/panel.js"></script>
 </body>
 </html>"""

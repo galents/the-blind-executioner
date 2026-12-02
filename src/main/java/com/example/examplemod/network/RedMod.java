@@ -13,7 +13,7 @@ import net.minecraftforge.fml.network.simple.SimpleChannel;
 
 public class RedMod {
 
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "5";
 
     public static final SimpleChannel CANAL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation("blindexecutioner", "main"),
@@ -31,6 +31,14 @@ public class RedMod {
                 PaqueteSincronizarHud::codificar,
                 PaqueteSincronizarHud::decodificar,
                 PaqueteSincronizarHud::manejar,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+        CANAL.registerMessage(
+                idPaquete++,
+                PaqueteAvisoHud.class,
+                PaqueteAvisoHud::codificar,
+                PaqueteAvisoHud::decodificar,
+                PaqueteAvisoHud::manejar,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT)
         );
     }

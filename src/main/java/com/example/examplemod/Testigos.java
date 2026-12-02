@@ -3,6 +3,8 @@ package com.example.examplemod;
 import java.util.List;
 
 import com.example.examplemod.entity.CuervoEntity;
+import com.example.examplemod.network.PaqueteAvisoHud;
+import com.example.examplemod.network.RedMod;
 
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.merchant.villager.AbstractVillagerEntity;
@@ -33,14 +35,14 @@ public class Testigos {
         invocarEnPosicion(p, p.getX() + 3, p.getY() + 1, p.getZ());
     }
 
-    private static void invocarEnPosicion(PlayerEntity p, double x, double y, double z) {
+    private static boolean invocarEnPosicion(PlayerEntity p, double x, double y, double z) {
         CuervoEntity cuervo = ModEntities.CUERVO.get().create(p.level);
-        if (cuervo == null) return;
+        if (cuervo == null) return false;
 
         cuervo.moveTo(x, y, z, 0, 0);
-        cuervo.setCustomName(new StringTextComponent("Cuervo Palido"));
+        cuervo.setCustomName(new StringTextComponent("Pale Raven"));
         cuervo.getPersistentData().putBoolean(TAG, true);
-        p.level.addFreshEntity(cuervo);
+        return p.level.addFreshEntity(cuervo);
     }
 
     // Se llama cuando el jugador peca: busca un cuervo que lo vea
@@ -55,17 +57,23 @@ public class Testigos {
             if (cuervo.canSee(p)) {
                 d.putBoolean("be_delatando", true);
                 d.putInt("be_ticks", 0);
+                int nivel = ArbolDecision.nivelAmenaza(Pecados.getSangre(p), Pecados.getCodicia(p),
+                        Pecados.getCobardia(p), Pecados.getReincidencias(p));
+                d.putInt("be_nivel_vuelo", nivel);
+                String vuelo = nivel >= 3 ? "ascenso evasivo" : nivel == 2 ? "espiral amplia" : "ascenso lento";
+                ClienteIA.reflejarAccion(p, "Cuervo: " + vuelo);
+                ClienteIA.registrar("ArbolDecision: Pale Raven inicia " + vuelo + " por amenaza N" + nivel);
                 d.putString("be_cat", categoria);
                 d.putInt("be_pts", puntos);
                 d.putUUID("be_dueno", p.getUUID());
+                cuervo.setTarget(null);
                 cuervo.getNavigation().stop();
                 cuervo.setNoGravity(true);
                 cuervo.setGlowing(true);
+                SincronizadorHud.sincronizar(p);
 
                 p.level.playSound(null, cuervo.getX(), cuervo.getY(), cuervo.getZ(),
                         SoundEvents.PARROT_AMBIENT, SoundCategory.NEUTRAL, 1.2F, 0.5F);
-                p.sendMessage(new StringTextComponent(
-                        "Un cuervo te vio! Matalo en 5 segundos"), Util.NIL_UUID);
                 return;
             }
         }
@@ -85,10 +93,15 @@ public class Testigos {
 
          // Sube despacio al inicio y acelera conforme se acaba el tiempo
         double progreso = (double) t / (double) TICKS_ESCAPE;
-        double subida = 0.03D + 0.04D * progreso;   // 0.03 -> 0.07 por tick (unos 5 bloques en total)
-        double vx = Math.cos(t * 0.2D) * 0.03D;
-        double vz = Math.sin(t * 0.2D) * 0.03D;
+        int nivel = Math.max(1, d.getInt("be_nivel_vuelo"));
+        double subida = (0.03D + 0.04D * progreso) * (1.0D + (nivel - 1) * 0.45D);   // 0.03 -> 0.07 por tick (unos 5 bloques en total)
+        double amplitud = nivel >= 3 ? 0.16D : nivel == 2 ? 0.10D : 0.03D;
+        double vx = Math.cos(t * 0.2D) * amplitud;
+        double vz = Math.sin(t * 0.2D) * amplitud;
         e.setDeltaMovement(vx, subida, vz);
+        e.yRot = (float) Math.toDegrees(Math.atan2(vz, vx)) - 90.0F;
+        e.yBodyRot = e.yRot;
+        e.yHeadRot = e.yRot;
 
       // Pulso sonoro cada segundo (t % 20 == 0) con tono ascendente de 0.8F a 1.6F
         if (t % 20 == 0) {
@@ -100,8 +113,10 @@ public class Testigos {
         }
 
         if (t >= TICKS_ESCAPE) {
+            d.putBoolean("be_delatando", false);
             PlayerEntity dueno = e.level.getPlayerByUUID(d.getUUID("be_dueno"));
             if (dueno != null) {
+                SincronizadorHud.sincronizar(dueno);
                 int sangre = Pecados.getSangre(dueno);
                 int codicia = Pecados.getCodicia(dueno);
                 int cobardia = Pecados.getCobardia(dueno);
@@ -115,15 +130,6 @@ public class Testigos {
                         esNoche, enCueva, reincidencias, false
                 );
 
-                // 2. Fallback / regla local para invocar al Verdugo al instante
-                String s = ArbolDecision.elegirSentencia(
-                        sangre, codicia, cobardia, false);
-                dueno.sendMessage(new StringTextComponent(
-                        "El cuervo escapo. Sentencia: " + s), Util.NIL_UUID);
-                if (!s.startsWith("Sin cargos")) {
-                    Pecados.sumarReincidencia(dueno);
-                    Verdugo.invocar(dueno, s);
-                }
             }
             if (e instanceof CuervoEntity) {
                 ((CuervoEntity) e).reproducirEfectoHuida();
@@ -147,6 +153,7 @@ public class Testigos {
 
             PlayerEntity dueno = e.level.getPlayerByUUID(d.getUUID("be_dueno"));
             if (dueno != null) {
+                SincronizadorHud.sincronizar(dueno);
                 List<CuervoEntity> otrosCuervos = e.level.getEntitiesOfClass(
                         CuervoEntity.class, e.getBoundingBox().inflate(16));
                 boolean obstruccion = false;
@@ -160,8 +167,10 @@ public class Testigos {
                 if (obstruccion) {
                     dueno.level.playSound(null, dueno.getX(), dueno.getY(), dueno.getZ(),
                             SoundEvents.ELDER_GUARDIAN_CURSE, SoundCategory.HOSTILE, 0.9F, 0.6F);
-                    dueno.sendMessage(new StringTextComponent(
-                            "§4Otro cuervo presencio el asesinato! Obstruccion de justicia."), Util.NIL_UUID);
+                    if (dueno instanceof ServerPlayerEntity) {
+                        RedMod.enviarAJugador((ServerPlayerEntity) dueno,
+                                new PaqueteAvisoHud("Obstrucci\u00f3n de la justicia", "Otro cuervo fue testigo"));
+                    }
                     ClienteIA.solicitarJuicioAsync(
                             dueno,
                             Pecados.getSangre(dueno),
@@ -172,18 +181,13 @@ public class Testigos {
                             Pecados.getReincidencias(dueno),
                             true
                     );
-                    String sObstruccion = ArbolDecision.elegirSentencia(
-                            Pecados.getSangre(dueno),
-                            Pecados.getCodicia(dueno),
-                            Pecados.getCobardia(dueno),
-                            true
-                    );
-                    Pecados.sumarReincidencia(dueno);
-                    Verdugo.invocar(dueno, sObstruccion);
                 } else {
                     Pecados.ajustar(dueno, d.getString("be_cat"), -d.getInt("be_pts"));
-                    dueno.sendMessage(new StringTextComponent(
-                            "Testigo silenciado. Crimen impune."), Util.NIL_UUID);
+                    ClienteIA.reflejarAccion(dueno, "Cuervo silenciado: cargo retirado");
+                    if (dueno instanceof ServerPlayerEntity) {
+                        RedMod.enviarAJugador((ServerPlayerEntity) dueno,
+                                new PaqueteAvisoHud("Testigo silenciado", "Crimen impune"));
+                    }
                 }
             }
             return;
@@ -214,9 +218,11 @@ public class Testigos {
                             sy = posSuperficie.getY() + 0.5D;
                         }
 
-                        invocarEnPosicion(asesino, sx, sy, sz);
-                        asesino.sendMessage(new StringTextComponent(
-                                "§8Un Cuervo Palido ha acudido al olor de tu pecado..."), Util.NIL_UUID);
+                        boolean aparecio = invocarEnPosicion(asesino, sx, sy, sz);
+                        if (aparecio && asesino instanceof ServerPlayerEntity) {
+                            RedMod.enviarAJugador((ServerPlayerEntity) asesino,
+                                    new PaqueteAvisoHud("Pale Raven", "El olor de tu pecado lo atrajo"));
+                        }
                     }
                 }
             }
