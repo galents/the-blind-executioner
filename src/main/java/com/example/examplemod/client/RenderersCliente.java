@@ -8,11 +8,10 @@ import com.example.examplemod.ModEntities;
 import com.example.examplemod.entity.BuhoEntity;
 import com.example.examplemod.entity.CuervoEntity;
 import com.example.examplemod.entity.VerdugoEntity;
+import com.example.examplemod.network.DatosHudCliente;
 import com.mojang.blaze3d.matrix.MatrixStack;
 import com.mojang.blaze3d.systems.RenderSystem;
 
-
-import com.example.examplemod.network.DatosHudCliente;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.AbstractGui;
 import net.minecraft.client.renderer.BufferBuilder;
